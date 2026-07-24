@@ -1,4 +1,10 @@
-import type { Author, AuthorInventory, AuthorMessage, AuthorTurn } from "./types.js";
+import type {
+  Author,
+  AuthorCompleteOptions,
+  AuthorInventory,
+  AuthorMessage,
+  AuthorTurn,
+} from "./types.js";
 
 export class FakeAuthor implements Author {
   readonly turns: Array<{ userText: string; historyLen: number }> = [];
@@ -9,10 +15,29 @@ export class FakeAuthor implements Author {
     userText: string,
     history: AuthorMessage[],
     inventory: AuthorInventory,
+    opts?: AuthorCompleteOptions,
   ): Promise<AuthorTurn> {
     this.turns.push({ userText, historyLen: history.length });
-    if (this.handler) return this.handler(userText, inventory);
+    const turn = this.handler
+      ? this.handler(userText, inventory)
+      : this.defaultTurn(userText, inventory);
 
+    // Simulate streamed generation so the UI can exercise live states offline.
+    const payload = JSON.stringify({
+      message: turn.message,
+      drafts: turn.drafts,
+      deletions: turn.deletions,
+    });
+    let accumulated = "";
+    for (const chunk of payload.match(/.{1,24}/g) ?? [payload]) {
+      accumulated += chunk;
+      opts?.onDelta?.(chunk, accumulated);
+      await delay(8);
+    }
+    return turn;
+  }
+
+  private defaultTurn(userText: string, inventory: AuthorInventory): AuthorTurn {
     const lower = userText.toLowerCase();
     if (lower.includes("delete") || lower.includes("remove")) {
       const doc = inventory.documents.find((item) => lower.includes(item.path)) ?? inventory.documents.at(-1);
@@ -48,4 +73,8 @@ export class FakeAuthor implements Author {
       deletions: [],
     };
   }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

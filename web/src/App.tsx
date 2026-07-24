@@ -165,6 +165,8 @@ export function App() {
           ) : detail.data ? (
             <InceptionWorkspace
               detail={detail.data}
+              authorMode={status.data?.authorMode}
+              authorModel={status.data?.authorModel}
               onToast={showToast}
               onDelete={() => {
                 if (confirm(`Delete “${detail.data.inception.name}”?`)) {
@@ -215,11 +217,15 @@ export function App() {
 
 function InceptionWorkspace({
   detail,
+  authorMode,
+  authorModel,
   onToast,
   onDelete,
   onChanged,
 }: {
   detail: InceptionDetail;
+  authorMode?: "openrouter" | "fake";
+  authorModel?: string;
   onToast: (message: string) => void;
   onDelete: () => void;
   onChanged: () => Promise<void>;
@@ -258,18 +264,39 @@ function InceptionWorkspace({
     queryKey: ["author-session", sessionId],
     queryFn: () => api<AuthorSession>(`/api/author/sessions/${sessionId}`),
     enabled: sessionId !== null,
-    refetchInterval: (query) => query.state.data?.status === "active" ? 1_500 : false,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data || data.status !== "active") return false;
+      return data.turnStatus === "awaiting_model" ? 600 : 2_000;
+    },
   });
 
   useEffect(() => {
     if (!sessionId || session.data?.status !== "active") return;
     const source = new EventSource(`/api/author/sessions/${sessionId}/events?live=1`);
-    source.onmessage = () => {
+    source.onmessage = (event) => {
       void queryClient.invalidateQueries({ queryKey: ["author-session", sessionId] });
+      try {
+        const payload = JSON.parse(String(event.data)) as { type?: string; summary?: string };
+        if (payload.type === "error" && payload.summary) onToast(payload.summary);
+      } catch {
+        /* ignore malformed SSE payloads */
+      }
     };
-    source.onerror = () => source.close();
+    source.onerror = () => {
+      // Keep polling; close only this broken stream handle.
+      source.close();
+    };
     return () => source.close();
-  }, [queryClient, sessionId, session.data?.status]);
+  }, [queryClient, sessionId, session.data?.status, onToast]);
+
+  useEffect(() => {
+    if (session.data?.status === "error" && session.data.error) {
+      onToast(session.data.error);
+    }
+    // Toast once when the session flips to error, not on every poll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: only status transition
+  }, [session.data?.status]);
 
   const saveMeta = useMutation({
     mutationFn: () => api<Inception>(`/api/inceptions/${detail.inception.id}`, {
@@ -336,9 +363,10 @@ function InceptionWorkspace({
       `/api/author/sessions/${sessionId}/messages`,
       { method: "POST", body: JSON.stringify({ content }) },
     ),
-    onSuccess: () => {
+    onSuccess: (data) => {
       setAuthorPrompt("");
       void queryClient.invalidateQueries({ queryKey: ["author-session", sessionId] });
+      if (data.status === "error" && data.error) onToast(data.error);
     },
     onError: (error: Error) => onToast(error.message),
   });
@@ -356,6 +384,7 @@ function InceptionWorkspace({
   const discardAuthor = useMutation({
     mutationFn: () => api<AuthorSession>(`/api/author/sessions/${sessionId}/discard`, { method: "POST" }),
     onSuccess: () => setSessionId(null),
+    onError: (error: Error) => onToast(error.message),
   });
 
   const accept = useMutation({
@@ -437,13 +466,28 @@ function InceptionWorkspace({
   );
 
   const current = session.data;
-  const authorBusy = startAuthor.isPending || followUp.isPending;
+  const turnBusy = current?.status === "active" && current.turnStatus === "awaiting_model";
+  const authorBusy = startAuthor.isPending || followUp.isPending || turnBusy;
+  const statusLabel = current?.status === "error"
+    ? "error"
+    : turnBusy
+      ? "generating"
+      : current?.status ?? (startAuthor.isPending ? "starting" : "idle");
+  const latestAssistant = [...(current?.messages ?? [])].reverse().find((message) => message.role === "assistant");
+  const replyPreview = turnBusy
+    ? (current?.streamingText || "Waiting for the author model…")
+    : latestAssistant?.content;
 
   const submitAuthor = (event: FormEvent) => {
     event.preventDefault();
-    if (!authorPrompt.trim()) return;
-    if (sessionId) followUp.mutate(authorPrompt.trim());
+    if (!authorPrompt.trim() || authorBusy) return;
+    if (sessionId && current?.status === "active") followUp.mutate(authorPrompt.trim());
     else startAuthor.mutate(authorPrompt.trim());
+  };
+
+  const resetAuthorSession = () => {
+    setSessionId(null);
+    setAuthorPrompt("");
   };
 
   return (
@@ -563,29 +607,84 @@ function InceptionWorkspace({
             <div>
               <p className="eyebrow">Document authoring</p>
               <h2>Agent prompt</h2>
+              <p className="panel-note">
+                The agent proposes markdown documents for review/Apply. Binary files stay under Artifacts (manual upload).
+                {" "}
+                Mode: {authorMode === "fake"
+                  ? "offline FakeAuthor (set OPENROUTER_API_KEY for live)"
+                  : `OpenRouter · ${authorModel ?? "default model"}`}
+              </p>
             </div>
-            <span className={`status-pill ${current?.status ?? (startAuthor.isPending ? "active" : "idle")}`}>
-              {current?.status ?? (startAuthor.isPending ? "starting" : "idle")}
+            <span className={`status-pill ${statusLabel === "idle" ? "" : statusLabel}`}>
+              {statusLabel}
             </span>
           </div>
+          {current?.status === "error" && (
+            <div className="author-error" role="alert">
+              <div>
+                <strong>Author failed</strong>
+                <p>{current.error || "Unknown author error"}</p>
+              </div>
+              <button className="button ghost" type="button" onClick={resetAuthorSession}>
+                New session
+              </button>
+            </div>
+          )}
+          {(current?.status === "applied" || current?.status === "discarded") && (
+            <div className="author-banner" role="status">
+              <span>Session {current.status}. Start a new prompt to continue authoring.</span>
+              <button className="button ghost" type="button" onClick={resetAuthorSession}>
+                New session
+              </button>
+            </div>
+          )}
           <form onSubmit={submitAuthor}>
             <label className="field">
-              <span>{sessionId ? "Follow-up instruction" : "Instruction"}</span>
+              <span>
+                {sessionId && current?.status === "active" ? "Follow-up instruction" : "Instruction"}
+              </span>
               <textarea
                 rows={5}
                 value={authorPrompt}
-                disabled={authorBusy}
+                disabled={authorBusy || current?.status === "error"}
                 placeholder="Draft intent, goals, and architecture for a marina dispatch console…"
                 onChange={(event) => setAuthorPrompt(event.target.value)}
               />
             </label>
             <div className="row end">
-              <button className="button primary" type="submit" disabled={!authorPrompt.trim() || authorBusy}>
+              <button
+                className="button primary"
+                type="submit"
+                disabled={
+                  !authorPrompt.trim()
+                  || authorBusy
+                  || current?.status === "error"
+                  || current?.status === "applied"
+                  || current?.status === "discarded"
+                }
+              >
                 <IconSend />
-                {authorBusy ? "Sending…" : sessionId ? "Send follow-up" : "Start author session"}
+                {turnBusy
+                  ? "Generating…"
+                  : authorBusy
+                    ? "Sending…"
+                    : sessionId && current?.status === "active"
+                      ? "Send follow-up"
+                      : "Start author session"}
               </button>
             </div>
           </form>
+          {(turnBusy || replyPreview) && (
+            <div className="author-stream">
+              <div className="manage-subheading">
+                <h3>{turnBusy ? "Live response" : "Latest reply"}</h3>
+                {turnBusy && <span className="pulse-dot" aria-hidden />}
+              </div>
+              <pre className={`author-stream-body${turnBusy ? " is-live" : ""}`}>
+                {replyPreview}
+              </pre>
+            </div>
+          )}
           <div className="manage-activity">
             <div className="manage-subheading">
               <h3>Session activity</h3>
@@ -593,7 +692,7 @@ function InceptionWorkspace({
             </div>
             <div className="manage-log">
               {current?.events.map((event, index) => (
-                <p key={`${event.ts}-${index}`}>
+                <p key={`${event.ts}-${index}`} className={event.type === "error" ? "is-error" : undefined}>
                   <span>{event.type.replaceAll("_", " ")}</span>
                   {event.summary}
                 </p>
@@ -603,12 +702,12 @@ function InceptionWorkspace({
           {current && (current.drafts.length > 0 || current.deletions.length > 0) && (
             <div className="drafts-panel-inner">
               <div className="row between">
-                <h3>Proposed changes</h3>
+                <h3>Proposed document changes</h3>
                 <div className="row">
-                  <button className="button ghost" type="button" disabled={discardAuthor.isPending || applyAuthor.isPending} onClick={() => discardAuthor.mutate()}>
+                  <button className="button ghost" type="button" disabled={discardAuthor.isPending || applyAuthor.isPending || turnBusy} onClick={() => discardAuthor.mutate()}>
                     Discard
                   </button>
-                  <button className="button primary" type="button" disabled={discardAuthor.isPending || applyAuthor.isPending} onClick={() => applyAuthor.mutate()}>
+                  <button className="button primary" type="button" disabled={discardAuthor.isPending || applyAuthor.isPending || turnBusy} onClick={() => applyAuthor.mutate()}>
                     <IconCheck />
                     {applyAuthor.isPending ? "Applying…" : "Apply"}
                   </button>

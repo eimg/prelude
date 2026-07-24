@@ -20,6 +20,7 @@ export class AuthorService {
   private readonly store = new MemoryAuthorStore();
   private readonly authors = new Map<string, Author>();
   private readonly streams = new Map<string, AuthorEventStream>();
+  private readonly inFlight = new Set<string>();
 
   constructor(
     private readonly db: Database.Database,
@@ -40,6 +41,7 @@ export class AuthorService {
       id,
       inceptionId,
       status: "active",
+      turnStatus: "idle",
       startedAt: Date.now(),
       messages: [],
       drafts: [],
@@ -66,12 +68,18 @@ export class AuthorService {
     const session = this.store.load(id);
     if (!session) throw new Error("Author session not found");
     if (session.status !== "active") throw new Error(`Session is ${session.status}, not active`);
+    if (this.inFlight.has(id) || session.turnStatus === "awaiting_model") {
+      throw new Error("Author is still generating a reply — wait for this turn to finish");
+    }
     return this.runTurn(session, content, this.streamFor(id));
   }
 
   applySession(id: string): AuthorSession {
     const session = this.store.load(id);
     if (!session) throw new Error("Author session not found");
+    if (session.turnStatus === "awaiting_model") {
+      throw new Error("Author is still generating — wait before applying");
+    }
     if (session.drafts.length === 0 && session.deletions.length === 0) {
       throw new Error("No changes to apply");
     }
@@ -94,6 +102,7 @@ export class AuthorService {
     }
 
     session.status = "applied";
+    session.turnStatus = "idle";
     session.finishedAt = Date.now();
     const parts: string[] = [];
     if (written.length) parts.push(`wrote ${written.length}`);
@@ -115,6 +124,7 @@ export class AuthorService {
     const session = this.store.load(id);
     if (!session) throw new Error("Author session not found");
     session.status = "discarded";
+    session.turnStatus = "idle";
     session.finishedAt = Date.now();
     this.store.save(session);
     this.closeSession(id);
@@ -130,7 +140,15 @@ export class AuthorService {
     userText: string,
     eventStream: AuthorEventStream,
   ): Promise<AuthorSession> {
+    if (this.inFlight.has(session.id)) {
+      throw new Error("Author is still generating a reply — wait for this turn to finish");
+    }
+    this.inFlight.add(session.id);
+
     session.messages.push({ role: "user", content: userText });
+    session.turnStatus = "awaiting_model";
+    session.streamingText = "";
+    session.error = undefined;
     const sent: AuthorEvent = {
       ts: Date.now(),
       type: "message_sent",
@@ -138,16 +156,47 @@ export class AuthorService {
     };
     this.pushEvent(session, sent);
     eventStream.emit(sent);
+
+    const started: AuthorEvent = {
+      ts: Date.now(),
+      type: "turn_started",
+      summary: "Waiting for author model…",
+    };
+    this.pushEvent(session, started);
+    eventStream.emit(started);
     this.store.save(session);
 
     try {
       const author = this.authors.get(session.id) ?? this.createAuthor();
       this.authors.set(session.id, author);
       const inventory = this.inventoryFor(session.inceptionId);
-      const turn = await author.complete(userText, session.messages.slice(0, -1), inventory);
+      let lastDeltaEmit = 0;
+      const turn = await author.complete(userText, session.messages.slice(0, -1), inventory, {
+        onDelta: (_chunk, accumulated) => {
+          session.streamingText = accumulated;
+          const now = Date.now();
+          // Throttle live stream updates so the UI stays responsive.
+          if (now - lastDeltaEmit < 120 && accumulated.length < 4_000) return;
+          lastDeltaEmit = now;
+          const deltaEvent: AuthorEvent = {
+            ts: now,
+            type: "assistant_delta",
+            summary: accumulated.slice(-160),
+            details: { length: accumulated.length },
+          };
+          // Do not persist every delta into the session event log — only stream live.
+          eventStream.emit(deltaEvent);
+          this.store.save(session);
+        },
+      });
+
       session.messages.push({ role: "assistant", content: turn.message });
+      session.streamingText = undefined;
+      // Always replace proposals so Apply cannot keep stale drafts from an earlier turn.
+      session.drafts = turn.drafts;
+      session.deletions = turn.deletions;
+
       if (turn.drafts.length > 0) {
-        session.drafts = turn.drafts;
         const draftEvent: AuthorEvent = {
           ts: Date.now(),
           type: "draft_updated",
@@ -158,7 +207,6 @@ export class AuthorService {
         eventStream.emit(draftEvent);
       }
       if (turn.deletions.length > 0) {
-        session.deletions = turn.deletions;
         const deletionEvent: AuthorEvent = {
           ts: Date.now(),
           type: "deletion_updated",
@@ -168,22 +216,30 @@ export class AuthorService {
         this.pushEvent(session, deletionEvent);
         eventStream.emit(deletionEvent);
       }
+
+      const warningText = turn.warnings?.length
+        ? ` · ${turn.warnings.length} warning(s)`
+        : "";
       const replied: AuthorEvent = {
         ts: Date.now(),
         type: "assistant_replied",
-        summary: turn.message.slice(0, 160),
+        summary: `${turn.message.slice(0, 160)}${warningText}`,
         details: {
           draftCount: turn.drafts.length,
           deletionCount: turn.deletions.length,
+          warnings: turn.warnings ?? [],
         },
       };
       this.pushEvent(session, replied);
       eventStream.emit(replied);
+      session.turnStatus = "ready";
       this.store.save(session);
       return session;
     } catch (error) {
       session.status = "error";
+      session.turnStatus = "idle";
       session.finishedAt = Date.now();
+      session.streamingText = undefined;
       session.error = error instanceof Error ? error.message : String(error);
       const failed: AuthorEvent = {
         ts: Date.now(),
@@ -195,6 +251,8 @@ export class AuthorService {
       this.store.save(session);
       this.closeSession(session.id);
       return session;
+    } finally {
+      this.inFlight.delete(session.id);
     }
   }
 
@@ -236,5 +294,6 @@ export class AuthorService {
     const author = this.authors.get(id);
     author?.dispose?.();
     this.authors.delete(id);
+    this.inFlight.delete(id);
   }
 }

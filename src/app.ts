@@ -5,7 +5,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import type Database from "better-sqlite3";
-import { AuthorService, createDefaultAuthor, type Author } from "./author/index.js";
+import { AuthorService, createDefaultAuthor, resolveAuthorMode, type Author } from "./author/index.js";
 import { exportBootstrap } from "./bootstrap.js";
 import { resolveDataDir } from "./db.js";
 import {
@@ -73,6 +73,10 @@ export function createApp({
       dataDir,
       exportsDir: join(dataDir, "exports"),
       defaultPrimerUrl: DEFAULT_PRIMER_URL,
+      authorMode: resolveAuthorMode(),
+      authorModel: process.env.PRELUDE_MODEL
+        ?? process.env.HELIX_MODEL
+        ?? "openrouter/xiaomi/mimo-v2.5-pro",
     });
   });
   app.get("/api/recommendations", (_req, res) => res.json(RECOMMENDED_DOCUMENTS));
@@ -226,7 +230,7 @@ export function createApp({
     try {
       const { id, promise } = authorService.startSession(inceptionId, prompt);
       promise.catch(() => undefined);
-      res.status(202).json({ id, status: "active" });
+      res.status(202).json({ id, status: "active", turnStatus: "awaiting_model" });
     } catch (error) {
       res.status(404).json({ error: errorMessage(error) });
     }

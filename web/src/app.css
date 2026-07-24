@@ -236,9 +236,61 @@ code {
   background: rgba(24, 36, 51, 0.08);
   color: var(--muted);
 }
-.status-pill.active, .status-pill.starting { background: rgba(47, 95, 159, 0.14); color: var(--accent); }
+.status-pill.active, .status-pill.starting, .status-pill.generating { background: rgba(47, 95, 159, 0.14); color: var(--accent); }
 .status-pill.applied { background: rgba(46, 125, 90, 0.14); color: #2e7d5a; }
 .status-pill.error, .status-pill.discarded { background: rgba(154, 63, 63, 0.12); color: var(--danger); }
+.panel-note { margin: 6px 0 0; color: var(--muted); font-size: 0.82rem; line-height: 1.45; max-width: 46ch; }
+.author-error, .author-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(154, 63, 63, 0.28);
+  background: rgba(154, 63, 63, 0.08);
+}
+.author-error strong { display: block; margin-bottom: 4px; color: var(--danger); }
+.author-error p { margin: 0; color: var(--text); font-size: 0.9rem; line-height: 1.45; }
+.author-banner {
+  border-color: rgba(47, 95, 159, 0.22);
+  background: rgba(47, 95, 159, 0.08);
+  align-items: center;
+}
+.author-banner span { color: var(--muted); font-size: 0.88rem; }
+.author-stream { margin-top: 14px; }
+.author-stream-body {
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(207, 216, 228, 0.9);
+  background: rgba(255,255,255,0.72);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 0.84rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+}
+.author-stream-body.is-live {
+  border-color: rgba(47, 95, 159, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(47, 95, 159, 0.08);
+}
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgba(47, 95, 159, 0.45);
+  animation: pulse-dot 1.2s ease-out infinite;
+}
+@keyframes pulse-dot {
+  0% { box-shadow: 0 0 0 0 rgba(47, 95, 159, 0.45); }
+  70% { box-shadow: 0 0 0 8px rgba(47, 95, 159, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(47, 95, 159, 0); }
+}
+.manage-log p.is-error span, .manage-log p.is-error { color: var(--danger); }
 .manage-activity { margin-top: 16px; }
 .manage-subheading {
   display: flex;

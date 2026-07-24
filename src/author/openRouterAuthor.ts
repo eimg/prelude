@@ -1,7 +1,14 @@
 import { FakeAuthor } from "./fakeAuthor.js";
 import { AUTHOR_SYSTEM_PROMPT } from "./prompt.js";
 import { parseAuthorResponse } from "./parseResponse.js";
-import type { Author, AuthorInventory, AuthorMessage, AuthorTurn } from "./types.js";
+import type {
+  Author,
+  AuthorCompleteOptions,
+  AuthorInventory,
+  AuthorMessage,
+  AuthorMode,
+  AuthorTurn,
+} from "./types.js";
 
 export type FetchFn = typeof fetch;
 
@@ -18,6 +25,7 @@ export class OpenRouterAuthor implements Author {
     userText: string,
     history: AuthorMessage[],
     inventory: AuthorInventory,
+    opts?: AuthorCompleteOptions,
   ): Promise<AuthorTurn> {
     const fetchFn = this.opts.fetchFn ?? fetch;
     const model = normalizeModel(this.opts.model);
@@ -38,28 +46,52 @@ export class OpenRouterAuthor implements Author {
         "Content-Type": "application/json",
         "HTTP-Referer": "https://github.com/eimg/prelude",
         "X-Title": "Prelude",
+        Accept: "text/event-stream",
       },
       body: JSON.stringify({
         model,
         temperature: 0.2,
+        stream: true,
         messages,
       }),
     });
 
-    const body = await response.json().catch(() => null) as {
-      error?: { message?: string };
-      choices?: Array<{ message?: { content?: string } }>;
-    } | null;
-
     if (!response.ok) {
-      const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
-      throw new Error(`OpenRouter author failed: ${message}`);
+      const body = await response.json().catch(() => null) as {
+        error?: { message?: string; code?: string };
+      } | null;
+      const detail = body?.error?.message
+        ?? (body?.error?.code ? String(body.error.code) : undefined)
+        ?? `${response.status} ${response.statusText}`;
+      throw new Error(`OpenRouter author failed: ${detail}`);
     }
 
-    const content = body?.choices?.[0]?.message?.content ?? "";
+    const contentType = response.headers.get("content-type") ?? "";
+    let content = "";
+    if (contentType.includes("text/event-stream") && response.body) {
+      content = await readOpenRouterStream(response.body, opts?.onDelta);
+    } else {
+      const body = await response.json().catch(() => null) as {
+        error?: { message?: string };
+        choices?: Array<{ message?: { content?: string } }>;
+      } | null;
+      if (body?.error?.message) {
+        throw new Error(`OpenRouter author failed: ${body.error.message}`);
+      }
+      content = body?.choices?.[0]?.message?.content ?? "";
+      if (content) opts?.onDelta?.(content, content);
+    }
+
+    if (!content.trim()) {
+      throw new Error("OpenRouter author failed: model returned empty content");
+    }
+
     const parsed = parseAuthorResponse(content);
     if (!parsed) {
-      throw new Error("Author returned an unparseable response; expected one JSON object");
+      const preview = content.replace(/\s+/g, " ").trim().slice(0, 240);
+      throw new Error(
+        `Author returned an unparseable response; expected one JSON object with message/drafts/deletions. Preview: ${preview || "(empty)"}`,
+      );
     }
     return parsed;
   }
@@ -71,6 +103,10 @@ export function resolveAuthorModel(): string {
     ?? "openrouter/xiaomi/mimo-v2.5-pro";
 }
 
+export function resolveAuthorMode(): AuthorMode {
+  return process.env.OPENROUTER_API_KEY?.trim() ? "openrouter" : "fake";
+}
+
 export function createDefaultAuthor(fetchFn?: FetchFn): Author {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return new FakeAuthor();
@@ -79,6 +115,51 @@ export function createDefaultAuthor(fetchFn?: FetchFn): Author {
     model: resolveAuthorModel(),
     fetchFn,
   });
+}
+
+async function readOpenRouterStream(
+  body: ReadableStream<Uint8Array>,
+  onDelta?: (chunk: string, accumulated: string) => void,
+): Promise<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      let parsed: {
+        error?: { message?: string };
+        choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>;
+      };
+      try {
+        parsed = JSON.parse(data) as typeof parsed;
+      } catch {
+        continue;
+      }
+      if (parsed.error?.message) {
+        throw new Error(`OpenRouter author failed: ${parsed.error.message}`);
+      }
+      const chunk = parsed.choices?.[0]?.delta?.content
+        ?? parsed.choices?.[0]?.message?.content
+        ?? "";
+      if (!chunk) continue;
+      content += chunk;
+      onDelta?.(chunk, content);
+    }
+  }
+
+  return content;
 }
 
 function normalizeModel(model: string): string {

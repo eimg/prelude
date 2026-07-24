@@ -1,8 +1,11 @@
 export type AuthorSessionStatus = "active" | "applied" | "discarded" | "error";
+export type AuthorTurnStatus = "idle" | "awaiting_model" | "ready";
 
 export type AuthorEventType =
   | "session_started"
   | "message_sent"
+  | "turn_started"
+  | "assistant_delta"
   | "assistant_replied"
   | "draft_updated"
   | "deletion_updated"
@@ -35,6 +38,8 @@ export interface AuthorSession {
   id: string;
   inceptionId: number;
   status: AuthorSessionStatus;
+  /** Per-turn progress while session.status is active. */
+  turnStatus: AuthorTurnStatus;
   startedAt: number;
   finishedAt?: number;
   messages: AuthorMessage[];
@@ -42,6 +47,8 @@ export interface AuthorSession {
   deletions: AuthorDeletion[];
   events: AuthorEvent[];
   error?: string;
+  /** Partial assistant text while streaming a turn. */
+  streamingText?: string;
 }
 
 export interface DocumentInventoryItem {
@@ -63,9 +70,21 @@ export interface AuthorTurn {
   message: string;
   drafts: AuthorDraft[];
   deletions: AuthorDeletion[];
+  warnings?: string[];
+}
+
+export interface AuthorCompleteOptions {
+  onDelta?: (chunk: string, accumulated: string) => void;
 }
 
 export interface Author {
-  complete(userText: string, history: AuthorMessage[], inventory: AuthorInventory): Promise<AuthorTurn>;
+  complete(
+    userText: string,
+    history: AuthorMessage[],
+    inventory: AuthorInventory,
+    opts?: AuthorCompleteOptions,
+  ): Promise<AuthorTurn>;
   dispose?(): void;
 }
+
+export type AuthorMode = "openrouter" | "fake";

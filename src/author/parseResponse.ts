@@ -17,22 +17,41 @@ export function parseAuthorResponse(text: string): AuthorTurn | undefined {
   if (typeof obj.message !== "string" || !obj.message.trim()) return undefined;
 
   const drafts: AuthorDraft[] = [];
+  const warnings: string[] = [];
+  let rawDraftCount = 0;
   if (Array.isArray(obj.drafts)) {
+    rawDraftCount = obj.drafts.length;
     for (const item of obj.drafts) {
       const draft = normalizeDraft(item);
       if (draft) drafts.push(draft);
+      else warnings.push("Skipped an invalid document draft (path/content)");
     }
   }
 
   const deletions: AuthorDeletion[] = [];
+  let rawDeletionCount = 0;
   if (Array.isArray(obj.deletions)) {
+    rawDeletionCount = obj.deletions.length;
     for (const item of obj.deletions) {
       const deletion = normalizeDeletion(item);
       if (deletion) deletions.push(deletion);
+      else warnings.push("Skipped an invalid deletion path");
     }
   }
 
-  return { message: obj.message.trim(), drafts, deletions };
+  if (rawDraftCount > 0 && drafts.length === 0) {
+    warnings.push("All proposed drafts were invalid and were dropped");
+  }
+  if (rawDeletionCount > 0 && deletions.length === 0) {
+    warnings.push("All proposed deletions were invalid and were dropped");
+  }
+
+  return {
+    message: obj.message.trim(),
+    drafts,
+    deletions,
+    warnings: warnings.length ? warnings : undefined,
+  };
 }
 
 function extractJsonObject(text: string): string | undefined {

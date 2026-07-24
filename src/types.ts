@@ -147,6 +147,8 @@ export interface PreludeStatus {
   dataDir: string;
   exportsDir: string;
   defaultPrimerUrl: string;
+  authorMode?: "openrouter" | "fake";
+  authorModel?: string;
 }
 
 export interface InceptionDetail {
