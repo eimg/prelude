@@ -1,0 +1,50 @@
+# Prelude agent guide
+
+Prelude is the local project-inception workspace for the Acme testbed. Humans
+draft a brief, author freeform documents (via prompt or manually), attach
+artifacts, optionally pull Primer evidence, accept a plan, and export
+`prelude.bootstrap.v1` artifacts for a future Helix bootstrap runtime. Prelude
+does not call Helix directly.
+
+## Related projects
+
+| Project | Local path | Responsibility |
+|---|---|---|
+| Primer | `~/Desktop/acme/primer` | Knowledge product; Prelude may query it over HTTP. |
+| Prelude | `~/Desktop/acme/prelude` | Inception drafting and bootstrap artifact export. |
+| Helix | `~/Desktop/acme/helix` | Agent control plane; future consumer of Prelude exports for empty-workspace bootstrap. |
+| Acme Issues | `~/Desktop/acme/acme-issues` | Issue and local PR lifecycle after a repo exists. |
+| Acme Projects | `~/Desktop/acme/acme-projects` | Feature-idea board for existing Helix repos. |
+| Acme Todo | `~/Desktop/acme/acme-todo` | Disposable target application. |
+
+## Product boundaries
+
+- Prelude owns inception state: brief, freeform documents (any path/structure),
+  artifacts, Primer notes, author sessions, accept/export lineage.
+- Recommended document paths are suggestions only, not a fixed schema.
+- The author proposes drafts; Apply is explicit (Helix Manage pattern).
+- Author system prompt must keep Primer awareness (evidence product; reuse saved
+  notes; suggest Primer questions; never invent citations).
+- No required external target workspace. Bootstrap outputs live under
+  `PRELUDE_DATA_DIR` / `./data`; the UI only hints that location.
+- Primer remains authoritative for organizational evidence. Prelude stores only
+  query snapshots needed for bootstrap context.
+- Helix owns future bootstrap execution. Do not add a Prelude→Helix trigger path
+  until that runtime exists and the pickup contract is intentional.
+- After bootstrap, ongoing feature work belongs to Projects → Issues → Helix.
+
+## Architecture
+
+- Node.js 20.19+, TypeScript, ESM.
+- Express serves a React/Vite UI.
+- SQLite state in `data/prelude.db` (`PRELUDE_DATA_DIR`).
+- Artifact bytes live under `data/artifacts/`.
+- Exports live under `data/exports/<id>/v<n>/`.
+- Default port **8321**.
+
+## Working rules
+
+1. Inspect implementation and tests before editing.
+2. Keep Prelude runnable without Primer or Helix; Primer calls are optional.
+3. Preserve `prelude.bootstrap.v1` field meaning when changing exports.
+4. Before committing cross-cutting changes, run `npm test` and `npm run build`.
