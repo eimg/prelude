@@ -3,7 +3,7 @@
 Prelude is the local project-inception workspace for the Acme testbed. Humans
 draft a brief, author freeform documents (via prompt or manually), attach
 artifacts, optionally pull Primer evidence, accept a plan, and export
-`prelude.bootstrap.v1` artifacts for a future Helix bootstrap runtime. Prelude
+`prelude.bootstrap.v1` artifacts for Helix empty-workspace bootstrap. Prelude
 does not call Helix directly.
 
 ## Related projects
@@ -12,7 +12,7 @@ does not call Helix directly.
 |---|---|---|
 | Primer | `~/Desktop/acme/primer` | Knowledge product; Prelude may query it over HTTP. |
 | Prelude | `~/Desktop/acme/prelude` | Inception drafting and bootstrap artifact export. |
-| Helix | `~/Desktop/acme/helix` | Agent control plane; future consumer of Prelude exports for empty-workspace bootstrap. |
+| Helix | `~/Desktop/acme/helix` | Agent control plane; consumes Prelude exports for empty-workspace bootstrap. |
 | Acme Issues | `~/Desktop/acme/acme-issues` | Issue and local PR lifecycle after a repo exists. |
 | Acme Projects | `~/Desktop/acme/acme-projects` | Feature-idea board for existing Helix repos. |
 | Acme Todo | `~/Desktop/acme/acme-todo` | Disposable target application. |
@@ -29,8 +29,8 @@ does not call Helix directly.
   `PRELUDE_DATA_DIR` / `./data`; the UI only hints that location.
 - Primer remains authoritative for organizational evidence. Prelude stores only
   query snapshots needed for bootstrap context.
-- Helix owns future bootstrap execution. Do not add a Prelude→Helix trigger path
-  until that runtime exists and the pickup contract is intentional.
+- Helix owns bootstrap execution (`helix bootstrap` / Bootstrap UI). Do not add a Prelude→Helix trigger path
+  until the pickup contract is intentional and specialist execution is fully wired.
 - After bootstrap, ongoing feature work belongs to Projects → Issues → Helix.
 
 ## Architecture

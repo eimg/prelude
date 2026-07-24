@@ -4,7 +4,7 @@ Local project inception for the Acme development testbed.
 
 Prelude sits before Helix. Describe what you want to build, let the author draft
 freeform documents, attach artifacts and optional Primer evidence, then export
-bootstrap artifacts a future Helix inception runtime can pick up.
+bootstrap artifacts Helix can pick up in an empty workspace.
 
 ## Acme development testbed
 
@@ -15,7 +15,7 @@ separate responsibilities.
 |---|---|
 | **[Primer](https://github.com/eimg/primer)** | Knowledge / evidence product; Prelude can query it over HTTP |
 | **Prelude** (this repo) | Inception drafting and bootstrap export |
-| **[Helix](https://github.com/eimg/helix)** | Agent control plane; future consumer of Prelude bootstrap exports |
+| **[Helix](https://github.com/eimg/helix)** | Agent control plane; consumes Prelude bootstrap exports for empty-workspace bootstrap |
 | **[Acme Issues](https://github.com/eimg/acme-issues)** | Issue and local PR lifecycle for existing Helix repos |
 | **[Acme Projects](https://github.com/eimg/acme-projects)** | Feature board for existing Helix repos |
 | **[Acme Todo](https://github.com/eimg/acme-todo)** | Disposable implementation target |

@@ -1,6 +1,7 @@
 # Prelude bootstrap contract
 
-**Status:** Prelude ships this export format. Helix bootstrap pickup is planned.
+**Status:** Prelude ships this export format. Helix consumes it via
+`helix bootstrap` / Bootstrap UI (materialize shipped; specialist execution next).
 
 Prelude owns project inception: a brief, freeform documents (any path/structure),
 artifacts, optional Primer notes, and an authoring loop that proposes document
