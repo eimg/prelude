@@ -51,7 +51,8 @@ Data lives in `./data` (`prelude.db`, `artifacts/`, `exports/`). Override with
    create documents manually with any path you want.
 3. Recommended starters (`intent.md`, `goals.md`, …) are optional chips — not a
    fixed plan schema.
-4. Open **Primer** from the nav anytime; ask it for context and save notes here.
+4. Open **Primer** from the nav anytime (defaults to `http://127.0.0.1:8318`,
+   overridable per inception in the UI); ask it for context and save notes here.
 5. Accept, then **Export for Helix**. Artifacts stay under Prelude’s data folder
    (shown as a location hint in the UI).
 
@@ -62,7 +63,9 @@ See [`docs/bootstrap-contract.md`](./docs/bootstrap-contract.md).
 ```bash
 npm run dev           # serve with auto-restart; UI is served from web/ over HMR
 npm run dev:web       # standalone Vite UI with /api proxy to 8321
-npm run build
+npm run typecheck
 npm test
+npm run build
+npm run verify        # typecheck + test + build
 npm start
 ```

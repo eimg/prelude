@@ -47,4 +47,4 @@ does not call Helix directly.
 1. Inspect implementation and tests before editing.
 2. Keep Prelude runnable without Primer or Helix; Primer calls are optional.
 3. Preserve `prelude.bootstrap.v1` field meaning when changing exports.
-4. Before committing cross-cutting changes, run `npm test` and `npm run build`.
+4. Before committing cross-cutting changes, run `npm run verify` (typecheck, test, and build).
