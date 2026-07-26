@@ -1,8 +1,7 @@
 import express, { type Express } from "express";
 import type { Server } from "node:http";
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { extname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import type Database from "better-sqlite3";
 import { AuthorService, createDefaultAuthor, resolveAuthorMode, type Author } from "./author/index.js";
@@ -36,14 +35,7 @@ import {
   updateInception,
 } from "./store.js";
 import { DEFAULT_PRIMER_URL, type DocumentKind, type InceptionStatus } from "./types.js";
-
-const bundledReactDir = join(dirname(fileURLToPath(import.meta.url)), "react");
-const reactDir = existsSync(bundledReactDir)
-  ? bundledReactDir
-  : resolve(process.cwd(), "dist/react");
-const reactIndex = existsSync(join(reactDir, "index.html"))
-  ? join(reactDir, "index.html")
-  : resolve(process.cwd(), "web/index.html");
+import { attachHmr, webAssets, webFromSource, webIndex } from "./webAssets.js";
 
 const documentKinds = new Set<DocumentKind>(["markdown", "text", "link"]);
 const inceptionStatuses = new Set<InceptionStatus>(["drafting", "accepted", "exported"]);
@@ -63,7 +55,7 @@ export function createApp({
   const app = express();
   const authorService = new AuthorService(db, createAuthor);
   app.use(express.json({ limit: "6mb" }));
-  app.use(express.static(reactDir, { index: false }));
+  app.use(webAssets());
 
   app.get("/api/health", (_req, res) => res.json({ ok: true, service: "prelude" }));
   app.get("/api/status", (_req, res) => {
@@ -442,7 +434,7 @@ export function createApp({
     res.json(listExports(db, id));
   });
 
-  app.get("*path", (_req, res) => res.sendFile(reactIndex));
+  app.get("*path", webIndex());
   return app;
 }
 
@@ -457,9 +449,13 @@ export function startServer({
   host: string;
   dataDir?: string;
 }): Server {
-  return createApp({ db, dataDir }).listen(port, host, () => {
-    console.log(`Prelude running at http://${host}:${port}`);
+  const server = createApp({ db, dataDir }).listen(port, host, () => {
+    console.log(
+      `Prelude running at http://${host}:${port}${webFromSource() ? "  (web from source)" : ""}`,
+    );
   });
+  attachHmr(server);
+  return server;
 }
 
 function text(value: unknown): string | undefined {

@@ -60,8 +60,8 @@ See [`docs/bootstrap-contract.md`](./docs/bootstrap-contract.md).
 ## Commands
 
 ```bash
-npm run dev           # build UI and serve
-npm run dev:web       # Vite UI with /api proxy to 8321
+npm run dev           # serve with auto-restart; UI is served from web/ over HMR
+npm run dev:web       # standalone Vite UI with /api proxy to 8321
 npm run build
 npm test
 npm start
