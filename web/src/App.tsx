@@ -10,6 +10,7 @@ import type {
   PrimerNote,
   RecommendedDocument,
 } from "../../src/types";
+import type { PrimerStatus as PrimerServiceStatus } from "../../src/primer";
 import type { AuthorSession } from "../../src/author/types";
 import { api, fileToBase64, formatTime } from "./api";
 
@@ -239,6 +240,18 @@ function InceptionWorkspace({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [primerQuestion, setPrimerQuestion] = useState("");
   const [newDocOpen, setNewDocOpen] = useState(false);
+
+  const primerStatus = useQuery({
+    queryKey: ["primer-status", detail.inception.id, meta.primerUrl],
+    queryFn: () =>
+      api<PrimerServiceStatus>(`/api/inceptions/${detail.inception.id}/primer/health`, {
+        method: "POST",
+        body: JSON.stringify({ primerUrl: meta.primerUrl }),
+      }),
+    enabled: Boolean(meta.primerUrl.trim()),
+    refetchInterval: 10_000,
+    refetchOnWindowFocus: true,
+  });
 
   useEffect(() => {
     setMeta(fromInception(detail.inception));
@@ -732,7 +745,18 @@ function InceptionWorkspace({
           <div className="panel-heading">
             <div>
               <p className="eyebrow">Context inputs</p>
-              <h2>Primer & artifacts</h2>
+              <h2>
+                Primer & artifacts
+                <PrimerStatusBadge
+                  status={
+                    !meta.primerUrl.trim()
+                      ? "unconfigured"
+                      : (primerStatus.data?.status
+                        ?? (primerStatus.isError ? "offline" : null))
+                  }
+                  pending={Boolean(meta.primerUrl.trim()) && primerStatus.isFetching && !primerStatus.data}
+                />
+              </h2>
             </div>
             <a className="primer-link compact" href={meta.primerUrl || FALLBACK_PRIMER_URL} target="_blank" rel="noreferrer">
               <span>Visit Primer</span>
@@ -817,24 +841,23 @@ function InceptionWorkspace({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <p className="eyebrow">Helix handoff</p>
+              <p className="eyebrow">Bootstrap handoff</p>
               <h2>Exports</h2>
             </div>
           </div>
           <p className="hint">
-            Bootstrap packages stay in Prelude’s data folder
-            {detail.exportsDir ? <> at <code>{detail.exportsDir}</code></> : null}.
-            Helix picks up <code>bootstrap.json</code> from an export version.
+            Versioned packages stay under
+            {detail.exportsDir ? <> <code>{detail.exportsDir}</code></> : " the data folder"}.
+            Helix (or any consumer) can list <code>/api/exports</code>, download a package, and mark adoption.
           </p>
           <ul className="list">
             {detail.exports.map((item) => (
-              <li key={item.id}>
-                <div>
-                  <strong>v{item.version}</strong>
-                  <span>{item.exportPath}</span>
-                </div>
-                <span className="meta">{formatTime(item.createdAt)}</span>
-              </li>
+              <ExportRow
+                key={item.id}
+                item={item}
+                onChanged={onChanged}
+                onToast={onToast}
+              />
             ))}
             {!detail.exports.length && (
               <li className="empty-row">No exports yet — use Export for Helix when the plan is ready.</li>
@@ -943,6 +966,30 @@ function Modal({
   );
 }
 
+function PrimerStatusBadge({
+  status,
+  pending,
+}: {
+  status: PrimerServiceStatus["status"] | null;
+  pending?: boolean;
+}) {
+  const resolved = pending ? null : status;
+  const label =
+    resolved === "online"
+      ? "online"
+      : resolved === "offline"
+        ? "offline"
+        : resolved === "unconfigured"
+          ? "unset"
+          : "…";
+  const tone = resolved ?? "pending";
+  return (
+    <span className={`primer-status-badge ${tone}`} role="status" aria-live="polite">
+      {label}
+    </span>
+  );
+}
+
 function detailPrimerUrl(inceptionUrl?: string, defaultUrl?: string): string {
   const value = (inceptionUrl || defaultUrl || FALLBACK_PRIMER_URL).trim();
   return value.replace(/\/$/, "") || FALLBACK_PRIMER_URL;
@@ -955,6 +1002,71 @@ function ExternalIcon() {
       <path d="M9 2.5h4.5V7" />
       <path d="M7.5 8.5 13.5 2.5" />
     </svg>
+  );
+}
+
+function ExportRow({
+  item,
+  onChanged,
+  onToast,
+}: {
+  item: BootstrapExport;
+  onChanged: () => Promise<unknown> | void;
+  onToast: (message: string) => void;
+}) {
+  const adopt = useMutation({
+    mutationFn: () =>
+      api<BootstrapExport>(`/api/exports/${item.id}/adopt`, {
+        method: "POST",
+        body: JSON.stringify({ adoptedBy: "manual", adoptionNote: "Marked in Prelude UI" }),
+      }),
+    onSuccess: async () => {
+      await onChanged();
+      onToast(`Export v${item.version} marked adopted`);
+    },
+    onError: (error: Error) => onToast(error.message),
+  });
+  const clear = useMutation({
+    mutationFn: () =>
+      api<BootstrapExport>(`/api/exports/${item.id}/clear-adoption`, { method: "POST" }),
+    onSuccess: async () => {
+      await onChanged();
+      onToast(`Export v${item.version} marked available`);
+    },
+    onError: (error: Error) => onToast(error.message),
+  });
+  return (
+    <li>
+      <div>
+        <strong>v{item.version}</strong>
+        <span className={`export-status ${item.adoptionStatus}`}>{item.adoptionStatus}</span>
+        <span>{item.exportPath}</span>
+        {item.adoptedBy ? <span className="meta">by {item.adoptedBy}</span> : null}
+      </div>
+      <div className="export-actions">
+        <a className="text-button" href={`/api/exports/${item.id}/package`}>Package</a>
+        {item.adoptionStatus === "available" ? (
+          <button
+            className="text-button"
+            type="button"
+            disabled={adopt.isPending}
+            onClick={() => adopt.mutate()}
+          >
+            Mark adopted
+          </button>
+        ) : (
+          <button
+            className="text-button"
+            type="button"
+            disabled={clear.isPending}
+            onClick={() => clear.mutate()}
+          >
+            Mark available
+          </button>
+        )}
+        <span className="meta">{formatTime(item.createdAt)}</span>
+      </div>
+    </li>
   );
 }
 

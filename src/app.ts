@@ -9,10 +9,10 @@ import { exportBootstrap } from "./bootstrap.js";
 import { resolveDataDir } from "./db.js";
 import {
   askPrimer,
-  checkPrimerHealth,
   listPrimerAccounts,
   normalizePrimerUrl,
   PrimerClientError,
+  probePrimerStatus,
   type FetchFn,
 } from "./primer.js";
 import { RECOMMENDED_DOCUMENTS, normalizeDocumentPath } from "./recommendations.js";
@@ -21,19 +21,28 @@ import {
   createDocument,
   createInception,
   createPrimerNote,
+  clearExportAdoption,
   deleteArtifact,
   deleteDocument,
   deleteInception,
   deletePrimerNote,
+  getExport,
   getInception,
   listArtifacts,
   listDocuments,
+  listExportCatalog,
   listExports,
   listInceptions,
   listPrimerNotes,
+  markExportAdopted,
   updateDocument,
   updateInception,
 } from "./store.js";
+import {
+  listExportFiles,
+  resolveExportFile,
+  streamExportPackage,
+} from "./exportServe.js";
 import { DEFAULT_PRIMER_URL, type DocumentKind, type InceptionStatus } from "./types.js";
 import { attachHmr, webAssets, webFromSource, webIndex } from "./webAssets.js";
 
@@ -339,12 +348,7 @@ export function createApp({
     const inception = getInception(db, numberId(req.params.id));
     if (!inception) return res.status(404).json({ error: "Inception not found" });
     const primerUrl = text((req.body as Record<string, unknown>).primerUrl) ?? inception.primerUrl;
-    if (!primerUrl) return res.status(400).json({ error: "primerUrl is required" });
-    try {
-      res.json(await checkPrimerHealth(fetchFn, primerUrl));
-    } catch (error) {
-      res.status(502).json({ error: errorMessage(error) });
-    }
+    res.json(await probePrimerStatus(fetchFn, primerUrl));
   });
 
   app.get("/api/inceptions/:id/primer/accounts", async (req, res) => {
@@ -432,6 +436,88 @@ export function createApp({
     const id = numberId(req.params.id);
     if (!getInception(db, id)) return res.status(404).json({ error: "Inception not found" });
     res.json(listExports(db, id));
+  });
+
+  // Bootstrap export catalog / fetch / adoption (soft handoff for Helix and others).
+  app.get("/api/exports", (req, res) => {
+    const raw = typeof req.query.status === "string" ? req.query.status : "all";
+    const status =
+      raw === "available" || raw === "new" || raw === "adopted" || raw === "all" ? raw : "all";
+    res.json(listExportCatalog(db, status));
+  });
+
+  app.get("/api/exports/:exportId", (req, res) => {
+    const exportRecord = getExport(db, numberId(req.params.exportId));
+    if (!exportRecord) return res.status(404).json({ error: "Export not found" });
+    const inception = getInception(db, exportRecord.inceptionId);
+    res.json({
+      ...exportRecord,
+      inceptionName: inception?.name ?? "",
+      summary: (inception?.brief ?? "").trim(),
+    });
+  });
+
+  app.get("/api/exports/:exportId/manifest", (req, res) => {
+    const exportRecord = getExport(db, numberId(req.params.exportId));
+    if (!exportRecord) return res.status(404).json({ error: "Export not found" });
+    const file = resolveExportFile(exportRecord.exportPath, "bootstrap.json");
+    if (!file) return res.status(404).json({ error: "Manifest not found on disk" });
+    res.type("application/json").sendFile(file);
+  });
+
+  app.get("/api/exports/:exportId/files", (req, res) => {
+    const exportRecord = getExport(db, numberId(req.params.exportId));
+    if (!exportRecord) return res.status(404).json({ error: "Export not found" });
+    res.json({ files: listExportFiles(exportRecord.exportPath) });
+  });
+
+  app.get("/api/exports/:exportId/file", (req, res) => {
+    const exportRecord = getExport(db, numberId(req.params.exportId));
+    if (!exportRecord) return res.status(404).json({ error: "Export not found" });
+    const relativePath = typeof req.query.path === "string" ? req.query.path : "";
+    const file = resolveExportFile(exportRecord.exportPath, relativePath);
+    if (!file) return res.status(404).json({ error: "File not found" });
+    res.sendFile(file);
+  });
+
+  app.get("/api/exports/:exportId/files/*filePath", (req, res) => {
+    const exportRecord = getExport(db, numberId(req.params.exportId));
+    if (!exportRecord) return res.status(404).json({ error: "Export not found" });
+    const raw = req.params.filePath;
+    const relativePath = Array.isArray(raw) ? raw.join("/") : String(raw ?? "");
+    const file = resolveExportFile(exportRecord.exportPath, relativePath);
+    if (!file) return res.status(404).json({ error: "File not found" });
+    res.sendFile(file);
+  });
+
+  app.get("/api/exports/:exportId/package", async (req, res) => {
+    const exportRecord = getExport(db, numberId(req.params.exportId));
+    if (!exportRecord) return res.status(404).json({ error: "Export not found" });
+    try {
+      await streamExportPackage(res, exportRecord.exportPath);
+    } catch (error) {
+      if (!res.headersSent) {
+        res.status(500).json({ error: errorMessage(error) });
+      } else {
+        res.end();
+      }
+    }
+  });
+
+  app.post("/api/exports/:exportId/adopt", (req, res) => {
+    const body = (req.body ?? {}) as { adoptedBy?: unknown; adoptionNote?: unknown };
+    const updated = markExportAdopted(db, numberId(req.params.exportId), {
+      adoptedBy: typeof body.adoptedBy === "string" ? body.adoptedBy : undefined,
+      adoptionNote: typeof body.adoptionNote === "string" ? body.adoptionNote : undefined,
+    });
+    if (!updated) return res.status(404).json({ error: "Export not found" });
+    res.json(updated);
+  });
+
+  app.post("/api/exports/:exportId/clear-adoption", (req, res) => {
+    const updated = clearExportAdoption(db, numberId(req.params.exportId));
+    if (!updated) return res.status(404).json({ error: "Export not found" });
+    res.json(updated);
   });
 
   app.get("*path", webIndex());

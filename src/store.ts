@@ -3,6 +3,7 @@ import { normalizeDocumentPath } from "./recommendations.js";
 import type {
   Artifact,
   BootstrapExport,
+  BootstrapExportCatalogItem,
   Document,
   DocumentInput,
   DocumentKind,
@@ -69,6 +70,9 @@ type ExportRow = {
   export_path: string;
   manifest_path: string;
   created_at: number;
+  adopted_at: number | null;
+  adopted_by: string;
+  adoption_note: string;
 };
 
 const listSql = `
@@ -345,6 +349,36 @@ export function listExports(db: Database.Database, inceptionId: number): Bootstr
   return rows.map(toExport);
 }
 
+export function listExportCatalog(
+  db: Database.Database,
+  filter: "all" | "available" | "adopted" | "new" = "all",
+): BootstrapExportCatalogItem[] {
+  const normalized = filter === "new" ? "available" : filter;
+  const adoptionSql =
+    normalized === "available"
+      ? "AND e.adopted_at IS NULL"
+      : normalized === "adopted"
+        ? "AND e.adopted_at IS NOT NULL"
+        : "";
+  const rows = db.prepare(`
+    SELECT e.*, i.name AS inception_name, i.brief AS inception_brief
+    FROM bootstrap_exports e
+    JOIN inceptions i ON i.id = e.inception_id
+    WHERE 1 = 1 ${adoptionSql}
+    ORDER BY e.created_at DESC, e.id DESC
+  `).all() as Array<ExportRow & { inception_name: string; inception_brief: string }>;
+  return rows.map((row) => ({
+    ...toExport(row),
+    inceptionName: row.inception_name,
+    summary: (row.inception_brief ?? "").trim(),
+  }));
+}
+
+export function getExport(db: Database.Database, id: number): BootstrapExport | undefined {
+  const row = db.prepare("SELECT * FROM bootstrap_exports WHERE id = ?").get(id) as ExportRow | undefined;
+  return row ? toExport(row) : undefined;
+}
+
 export function nextExportVersion(db: Database.Database, inceptionId: number): number {
   const row = db.prepare(`
     SELECT COALESCE(MAX(version), 0) AS version FROM bootstrap_exports WHERE inception_id = ?
@@ -360,11 +394,42 @@ export function createExportRecord(
   const now = Date.now();
   const result = db.prepare(`
     INSERT INTO bootstrap_exports (
-      inception_id, version, export_path, manifest_path, created_at
-    ) VALUES (?, ?, ?, ?, ?)
+      inception_id, version, export_path, manifest_path, created_at,
+      adopted_at, adopted_by, adoption_note
+    ) VALUES (?, ?, ?, ?, ?, NULL, '', '')
   `).run(inceptionId, input.version, input.exportPath, input.manifestPath, now);
   touchInception(db, inceptionId);
   return toExport(db.prepare("SELECT * FROM bootstrap_exports WHERE id = ?").get(Number(result.lastInsertRowid)) as ExportRow);
+}
+
+export function markExportAdopted(
+  db: Database.Database,
+  id: number,
+  input: { adoptedBy?: string; adoptionNote?: string } = {},
+): BootstrapExport | undefined {
+  const current = getExport(db, id);
+  if (!current) return undefined;
+  const adoptedBy = input.adoptedBy?.trim() || current.adoptedBy || "helix";
+  const adoptionNote = input.adoptionNote?.trim() ?? current.adoptionNote;
+  db.prepare(`
+    UPDATE bootstrap_exports
+    SET adopted_at = ?, adopted_by = ?, adoption_note = ?
+    WHERE id = ?
+  `).run(Date.now(), adoptedBy, adoptionNote, id);
+  touchInception(db, current.inceptionId);
+  return getExport(db, id);
+}
+
+export function clearExportAdoption(db: Database.Database, id: number): BootstrapExport | undefined {
+  const current = getExport(db, id);
+  if (!current) return undefined;
+  db.prepare(`
+    UPDATE bootstrap_exports
+    SET adopted_at = NULL, adopted_by = '', adoption_note = ''
+    WHERE id = ?
+  `).run(id);
+  touchInception(db, current.inceptionId);
+  return getExport(db, id);
 }
 
 function touchInception(db: Database.Database, id: number): void {
@@ -429,6 +494,7 @@ function toPrimerNote(row: PrimerNoteRow): PrimerNote {
 }
 
 function toExport(row: ExportRow): BootstrapExport {
+  const adoptedAt = row.adopted_at == null ? null : Number(row.adopted_at);
   return {
     id: row.id,
     inceptionId: row.inception_id,
@@ -436,5 +502,9 @@ function toExport(row: ExportRow): BootstrapExport {
     exportPath: row.export_path,
     manifestPath: row.manifest_path,
     createdAt: row.created_at,
+    adoptedAt,
+    adoptedBy: row.adopted_by ?? "",
+    adoptionNote: row.adoption_note ?? "",
+    adoptionStatus: adoptedAt == null ? "available" : "adopted",
   };
 }

@@ -85,6 +85,18 @@ export interface BootstrapExport {
   exportPath: string;
   manifestPath: string;
   createdAt: number;
+  /** Null while available for Helix (or any consumer) to adopt. */
+  adoptedAt: number | null;
+  adoptedBy: string;
+  adoptionNote: string;
+  adoptionStatus: "available" | "adopted";
+}
+
+/** Catalog row for remote bootstrap consumers (Helix picker). */
+export interface BootstrapExportCatalogItem extends BootstrapExport {
+  inceptionName: string;
+  /** Short glance text — inception brief at export time / current brief. */
+  summary: string;
 }
 
 export interface RecommendedDocument {

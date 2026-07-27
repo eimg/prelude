@@ -223,7 +223,33 @@ code {
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
-.panel-heading h2 { margin: 0; }
+.panel-heading h2 { margin: 0; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.primer-status-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: lowercase;
+  background: rgba(24, 36, 51, 0.08);
+  color: var(--muted);
+  vertical-align: middle;
+}
+.primer-status-badge.online {
+  color: #166534;
+  background: #dcfce7;
+}
+.primer-status-badge.offline {
+  color: #9a3412;
+  background: #ffedd5;
+}
+.primer-status-badge.unconfigured,
+.primer-status-badge.pending {
+  color: var(--muted);
+  background: rgba(24, 36, 51, 0.08);
+}
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -504,6 +530,19 @@ input:focus, textarea:focus {
 .list li:first-child { border-top: 0; padding-top: 0; }
 .list strong { display: block; font-size: 0.88rem; }
 .list span, .meta, .hint { color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
+.export-status {
+  display: inline-block;
+  margin: 2px 0 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.export-status.available { color: #166534; background: #dcfce7; }
+.export-status.adopted { color: #9a3412; background: #ffedd5; }
+.export-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 .empty-row { color: var(--faint); font-size: 0.82rem; }
 
 .empty {

@@ -21,6 +21,14 @@ export interface PrimerAskResult {
   raw: unknown;
 }
 
+export type PrimerReachability = "online" | "offline" | "unconfigured";
+
+export interface PrimerStatus {
+  status: PrimerReachability;
+  url: string | null;
+  checkedAt: number;
+}
+
 export function normalizePrimerUrl(value: string): string {
   let url: URL;
   try {
@@ -34,16 +42,48 @@ export function normalizePrimerUrl(value: string): string {
   return url.toString().replace(/\/$/, "");
 }
 
+/** Soft reachability for the Primer box badge — never throws. */
+export async function probePrimerStatus(
+  fetchFn: FetchFn,
+  primerUrl: string | undefined,
+): Promise<PrimerStatus> {
+  const checkedAt = Date.now();
+  const raw = primerUrl?.trim() ?? "";
+  if (!raw) {
+    return { status: "unconfigured", url: null, checkedAt };
+  }
+
+  let url: string;
+  try {
+    url = normalizePrimerUrl(raw);
+  } catch {
+    return { status: "offline", url: null, checkedAt };
+  }
+
+  try {
+    const response = await fetchFn(`${url}/api/health`, {
+      method: "GET",
+      signal: AbortSignal.timeout(2_500),
+    });
+    if (!response.ok) return { status: "offline", url, checkedAt };
+    const body = (await response.json().catch(() => null)) as { ok?: unknown } | null;
+    if (body && body.ok === true) return { status: "online", url, checkedAt };
+    return { status: "offline", url, checkedAt };
+  } catch {
+    return { status: "offline", url, checkedAt };
+  }
+}
+
+/** @deprecated Prefer probePrimerStatus for UI; kept for callers that want throw-on-fail. */
 export async function checkPrimerHealth(
   fetchFn: FetchFn,
   primerUrl: string,
 ): Promise<{ ok: boolean; url: string }> {
-  const baseUrl = normalizePrimerUrl(primerUrl);
-  const response = await fetchFn(`${baseUrl}/api/health`);
-  if (!response.ok) {
-    throw new PrimerClientError(`Primer health check failed: ${response.status} ${response.statusText}`);
+  const probed = await probePrimerStatus(fetchFn, primerUrl);
+  if (probed.status !== "online" || !probed.url) {
+    throw new PrimerClientError("Primer health check failed");
   }
-  return { ok: true, url: baseUrl };
+  return { ok: true, url: probed.url };
 }
 
 export async function listPrimerAccounts(

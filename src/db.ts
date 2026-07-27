@@ -80,6 +80,9 @@ function migrate(db: Database.Database): void {
       export_path TEXT NOT NULL,
       manifest_path TEXT NOT NULL,
       created_at INTEGER NOT NULL,
+      adopted_at INTEGER,
+      adopted_by TEXT NOT NULL DEFAULT '',
+      adoption_note TEXT NOT NULL DEFAULT '',
       FOREIGN KEY (inception_id) REFERENCES inceptions(id) ON DELETE CASCADE,
       UNIQUE(inception_id, version)
     );
@@ -95,6 +98,21 @@ function migrate(db: Database.Database): void {
   `);
 
   migrateLegacyPlanFields(db);
+  migrateExportAdoptionFields(db);
+}
+
+function migrateExportAdoptionFields(db: Database.Database): void {
+  const columns = db.prepare("PRAGMA table_info(bootstrap_exports)").all() as { name: string }[];
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("adopted_at")) {
+    db.exec("ALTER TABLE bootstrap_exports ADD COLUMN adopted_at INTEGER");
+  }
+  if (!names.has("adopted_by")) {
+    db.exec("ALTER TABLE bootstrap_exports ADD COLUMN adopted_by TEXT NOT NULL DEFAULT ''");
+  }
+  if (!names.has("adoption_note")) {
+    db.exec("ALTER TABLE bootstrap_exports ADD COLUMN adoption_note TEXT NOT NULL DEFAULT ''");
+  }
 }
 
 /** One-time move of the first fixed plan columns into freeform documents. */

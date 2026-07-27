@@ -26,7 +26,10 @@ describe("prelude API", () => {
       fetchFn: async (input, init) => {
         const url = new URL(String(input));
         primerCalls.push(`${init?.method ?? "GET"} ${url.pathname}`);
-        if (url.pathname === "/api/health") return Response.json({ ok: true });
+        if (url.pathname === "/api/health") {
+          if (url.host === "primer.test") return Response.json({ ok: true });
+          return Response.json({ ok: false }, { status: 503 });
+        }
         if (url.pathname === "/api/accounts") {
           return Response.json({
             users: [{ id: "u-maya" }],
@@ -94,6 +97,18 @@ describe("prelude API", () => {
       .expect(201);
     const id = created.body.id as number;
 
+    const primerOnline = await request(app)
+      .post(`/api/inceptions/${id}/primer/health`)
+      .send({ primerUrl: "http://primer.test" })
+      .expect(200);
+    assert.equal(primerOnline.body.status, "online");
+
+    const primerOffline = await request(app)
+      .post(`/api/inceptions/${id}/primer/health`)
+      .send({ primerUrl: "http://primer-down.test" })
+      .expect(200);
+    assert.equal(primerOffline.body.status, "offline");
+
     const started = await request(app)
       .post(`/api/inceptions/${id}/author/sessions`)
       .send({ prompt: "Draft architecture for the marina console" })
@@ -144,6 +159,58 @@ describe("prelude API", () => {
     assert.match(index, /Harbor Desk/);
     const nested = readFileSync(join(exported.body.export.exportPath, "documents", "ops", "notes.md"), "utf8");
     assert.match(nested, /Keep it local/);
+
+    assert.equal(exported.body.export.adoptionStatus, "available");
+    const catalog = await request(app).get("/api/exports?status=available").expect(200);
+    const catalogItem = catalog.body.find((item: { id: number }) => item.id === exported.body.export.id);
+    assert.ok(catalogItem);
+    assert.equal(catalogItem.inceptionName, "Harbor Desk");
+    assert.match(String(catalogItem.summary), /marina/i);
+
+    const byNew = await request(app).get("/api/exports?status=new").expect(200);
+    assert.ok(byNew.body.some((item: { id: number }) => item.id === exported.body.export.id));
+
+    const manifest = await request(app).get(`/api/exports/${exported.body.export.id}/manifest`).expect(200);
+    assert.equal(manifest.body.schemaVersion, BOOTSTRAP_SCHEMA_VERSION);
+
+    const files = await request(app).get(`/api/exports/${exported.body.export.id}/files`).expect(200);
+    assert.ok(files.body.files.includes("bootstrap.json"));
+    assert.ok(files.body.files.includes("documents/ops/notes.md"));
+
+    await request(app)
+      .get(`/api/exports/${exported.body.export.id}/files/documents/ops/notes.md`)
+      .expect(200);
+
+    await request(app)
+      .get(`/api/exports/${exported.body.export.id}/file`)
+      .query({ path: "../bootstrap.json" })
+      .expect(404);
+
+    const pack = await request(app)
+      .get(`/api/exports/${exported.body.export.id}/package`)
+      .buffer(true)
+      .parse((res, callback) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        res.on("end", () => callback(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    assert.ok(Buffer.isBuffer(pack.body) && pack.body.length > 20);
+
+    const adopted = await request(app)
+      .post(`/api/exports/${exported.body.export.id}/adopt`)
+      .send({ adoptedBy: "helix-test", adoptionNote: "workspace /tmp/demo" })
+      .expect(200);
+    assert.equal(adopted.body.adoptionStatus, "adopted");
+    assert.equal(adopted.body.adoptedBy, "helix-test");
+
+    const availableAfter = await request(app).get("/api/exports?status=available").expect(200);
+    assert.ok(!availableAfter.body.some((item: { id: number }) => item.id === exported.body.export.id));
+
+    const cleared = await request(app)
+      .post(`/api/exports/${exported.body.export.id}/clear-adoption`)
+      .expect(200);
+    assert.equal(cleared.body.adoptionStatus, "available");
   });
 
   it("refuses export without brief or documents", async () => {

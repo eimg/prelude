@@ -1,13 +1,16 @@
 # Prelude bootstrap contract
 
-**Status:** Prelude ships this export format. Helix consumes it via
-`helix bootstrap` / Bootstrap UI (materialize shipped; specialist execution next).
+**Status:** Prelude ships this export format. Helix (or any consumer) may pick
+it up from disk **or** over HTTP (`GET /api/exports`, package/manifest/files).
+Adoption status (`available` / `adopted`) lives on the export record so many
+inceptions can stay drafted while only some are bootstrapped.
 
 Prelude owns project inception: a brief, freeform documents (any path/structure),
 artifacts, optional Primer notes, and an authoring loop that proposes document
 drafts for explicit Apply. When a human exports, Prelude writes a versioned
 directory under its local data folder. There is no required external target
-workspace path — Helix should consume these Prelude-local artifacts.
+workspace path — Helix should consume these artifacts when an operator chooses
+to bootstrap. Prelude does not call Helix.
 
 ## Document model
 
@@ -27,6 +30,25 @@ suggestions only. Operators and the author agent may create nested paths such as
 ```
 
 `dataDir` defaults to `./data` and is overridable with `PRELUDE_DATA_DIR`.
+
+## HTTP pickup (soft handoff)
+
+| Method | Path | Role |
+|---|---|---|
+| `GET` | `/api/exports?status=available\|new\|adopted\|all` | Catalog for a bootstrap picker (`new` = `available`) |
+| `GET` | `/api/exports/:id` | One export record (+ inception name) |
+| `GET` | `/api/exports/:id/manifest` | `bootstrap.json` |
+| `GET` | `/api/exports/:id/files` | Relative file list |
+| `GET` | `/api/exports/:id/file?path=` | Single file (path-safe) |
+| `GET` | `/api/exports/:id/files/…` | Single file under the export dir |
+| `GET` | `/api/exports/:id/package` | Gzipped tar of the export dir |
+| `POST` | `/api/exports/:id/adopt` | Mark adopted (`adoptedBy`, `adoptionNote`) |
+| `POST` | `/api/exports/:id/clear-adoption` | Return to available |
+
+Adoption is recorded on the SQLite export row, not inside `bootstrap.json`.
+`adopted` means the export has been used before; it remains downloadable and
+re-selectable. Catalog rows include `inceptionName` and `summary` (inception brief)
+for picker glanceability.
 
 ## Manifest
 
