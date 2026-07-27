@@ -4,6 +4,7 @@ import { RECOMMENDED_DOCUMENTS } from "../recommendations.js";
 import {
   deleteDocumentByPath,
   getInception,
+  listContextDiscussions,
   listDocuments,
   listPrimerNotes,
   upsertDocument,
@@ -260,6 +261,7 @@ export class AuthorService {
     const inception = getInception(this.db, inceptionId)!;
     const documents = listDocuments(this.db, inceptionId);
     const primerNotes = listPrimerNotes(this.db, inceptionId);
+    const discussions = listContextDiscussions(this.db, inceptionId);
     return {
       inceptionName: inception.name,
       brief: inception.brief,
@@ -273,6 +275,15 @@ export class AuthorService {
       primerNotes: primerNotes.map((note) => ({
         question: note.question,
         answerPreview: note.answer.slice(0, 240),
+      })),
+      discussions: discussions.map((topic) => ({
+        title: topic.title,
+        authorName: topic.authorName,
+        bodyPreview: topic.body.slice(0, 240),
+        replies: topic.replies.map((reply) => ({
+          authorName: reply.authorName,
+          bodyPreview: reply.body.slice(0, 240),
+        })),
       })),
     };
   }

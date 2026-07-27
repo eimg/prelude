@@ -152,6 +152,7 @@ describe("prelude API", () => {
     assert.equal(exported.body.manifest.schemaVersion, BOOTSTRAP_SCHEMA_VERSION);
     assert.equal(exported.body.manifest.brief, "Local dispatch console for marina staff.");
     assert.ok(exported.body.manifest.documents.some((doc: { path: string }) => doc.path === "ops/notes.md"));
+    assert.deepEqual(exported.body.manifest.discussions, []);
     assert.equal(exported.body.manifest.targetWorkspacePath, undefined);
     assert.ok(String(exported.body.manifest.exportPath).includes(join("exports", String(id))));
 
@@ -219,6 +220,72 @@ describe("prelude API", () => {
       .send({ name: "Empty" })
       .expect(201);
     await request(app).post(`/api/inceptions/${created.body.id}/export`).expect(409);
+  });
+
+  it("opens discussion topics, replies, and exports only in-context topics", async () => {
+    const created = await request(app)
+      .post("/api/inceptions")
+      .send({ name: "Talk Desk", brief: "Discuss before drafting." })
+      .expect(201);
+    const id = created.body.id as number;
+
+    const topic = await request(app)
+      .post(`/api/inceptions/${id}/discussions`)
+      .send({
+        title: "Slip naming",
+        body: "Should slips use berth codes?",
+        authorName: "Maya",
+        includeInContext: false,
+      })
+      .expect(201);
+    assert.equal(topic.body.title, "Slip naming");
+    assert.equal(topic.body.includeInContext, false);
+    assert.equal(topic.body.authorName, "Maya");
+
+    const firstReply = await request(app)
+      .post(`/api/discussions/${topic.body.id}/replies`)
+      .send({ body: "Parking this for later.", authorName: "Jon" })
+      .expect(201);
+    assert.equal(firstReply.body.authorName, "Jon");
+
+    await request(app)
+      .post(`/api/discussions/${topic.body.id}/replies`)
+      .send({
+        body: "Yes — reuse berth codes from Primer.",
+        authorName: "Sam",
+      })
+      .expect(201);
+
+    const privateExport = await request(app).post(`/api/inceptions/${id}/export`).expect(201);
+    assert.deepEqual(privateExport.body.manifest.discussions, []);
+
+    await request(app)
+      .patch(`/api/discussions/${topic.body.id}`)
+      .send({ includeInContext: true })
+      .expect(200);
+
+    const detail = await request(app).get(`/api/inceptions/${id}`).expect(200);
+    assert.equal(detail.body.discussions.length, 1);
+    assert.equal(detail.body.discussions[0].replies.length, 2);
+    assert.equal(detail.body.discussions[0].includeInContext, true);
+
+    const exported = await request(app).post(`/api/inceptions/${id}/export`).expect(201);
+    assert.equal(exported.body.manifest.discussions.length, 1);
+    assert.equal(exported.body.manifest.discussions[0].title, "Slip naming");
+    assert.match(exported.body.manifest.discussions[0].body, /berth codes/);
+    assert.equal(exported.body.manifest.discussions[0].replies.length, 2);
+    assert.match(exported.body.manifest.discussions[0].replies[1].body, /reuse berth codes/);
+
+    const topicFile = readFileSync(
+      join(exported.body.export.exportPath, "discussions", `topic-${topic.body.id}.json`),
+      "utf8",
+    );
+    assert.match(topicFile, /Slip naming/);
+
+    await request(app).delete(`/api/discussion-replies/${firstReply.body.id}`).expect(204);
+    await request(app).delete(`/api/discussions/${topic.body.id}`).expect(204);
+    const after = await request(app).get(`/api/inceptions/${id}`).expect(200);
+    assert.equal(after.body.discussions.length, 0);
   });
 
   async function waitForAuthor(sessionId: string): Promise<AuthorSessionLike> {

@@ -27,6 +27,7 @@ suggestions only. Operators and the author agent may create nested paths such as
   documents/          # freeform tree mirroring document paths
   artifacts/          # copied attachments
   primer/             # saved Primer note JSON snapshots
+  discussions/        # opt-in discussion topics marked for context
 ```
 
 `dataDir` defaults to `./data` and is overridable with `PRELUDE_DATA_DIR`.
@@ -59,6 +60,8 @@ for picker glanceability.
 - `brief`
 - freeform `documents[]` with `path`, `title`, `kind`, `body`
 - artifact metadata and Primer note snapshots
+- optional `discussions[]` — only **topics** marked **include in context**
+  (full thread including all replies; not authoritative Primer evidence)
 
 Helix should treat `bootstrap.json` as the authoritative pickup file.
 

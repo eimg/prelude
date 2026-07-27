@@ -64,6 +64,13 @@ export interface AuthorInventory {
   documents: DocumentInventoryItem[];
   recommendations: Array<{ path: string; title: string; description: string }>;
   primerNotes: Array<{ question: string; answerPreview: string }>;
+  /** Human discussion topics explicitly marked includeInContext (full thread). */
+  discussions: Array<{
+    title: string;
+    authorName: string;
+    bodyPreview: string;
+    replies: Array<{ authorName: string; bodyPreview: string }>;
+  }>;
 }
 
 export interface AuthorTurn {

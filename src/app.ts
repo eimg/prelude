@@ -18,23 +18,31 @@ import {
 import { RECOMMENDED_DOCUMENTS, normalizeDocumentPath } from "./recommendations.js";
 import {
   createArtifact,
+  createDiscussionReply,
+  createDiscussionTopic,
   createDocument,
   createInception,
   createPrimerNote,
   clearExportAdoption,
   deleteArtifact,
+  deleteDiscussionReply,
+  deleteDiscussionTopic,
   deleteDocument,
   deleteInception,
   deletePrimerNote,
+  getDiscussionTopic,
   getExport,
   getInception,
   listArtifacts,
+  listDiscussionTopicDetails,
   listDocuments,
   listExportCatalog,
   listExports,
   listInceptions,
   listPrimerNotes,
   markExportAdopted,
+  updateDiscussionReply,
+  updateDiscussionTopic,
   updateDocument,
   updateInception,
 } from "./store.js";
@@ -114,6 +122,7 @@ export function createApp({
       documents: listDocuments(db, id),
       artifacts: listArtifacts(db, id),
       primerNotes: listPrimerNotes(db, id),
+      discussions: listDiscussionTopicDetails(db, id),
       exports: listExports(db, id),
       recommendations: RECOMMENDED_DOCUMENTS,
       dataDir,
@@ -398,6 +407,92 @@ export function createApp({
   app.delete("/api/primer-notes/:id", (req, res) => {
     if (!deletePrimerNote(db, numberId(req.params.id))) {
       return res.status(404).json({ error: "Primer note not found" });
+    }
+    res.status(204).end();
+  });
+
+  app.post("/api/inceptions/:id/discussions", (req, res) => {
+    const inceptionId = numberId(req.params.id);
+    if (!getInception(db, inceptionId)) return res.status(404).json({ error: "Inception not found" });
+    const body = req.body as Record<string, unknown>;
+    const title = text(body.title);
+    if (!title) return res.status(400).json({ error: "title is required" });
+    try {
+      const topic = createDiscussionTopic(db, inceptionId, {
+        title,
+        body: typeof body.body === "string" ? body.body : "",
+        authorName: typeof body.authorName === "string" ? body.authorName : "",
+        includeInContext: Boolean(body.includeInContext),
+      });
+      res.status(201).json({ ...topic, replies: [] });
+    } catch (error) {
+      res.status(400).json({ error: errorMessage(error) });
+    }
+  });
+
+  app.patch("/api/discussions/:id", (req, res) => {
+    const id = numberId(req.params.id);
+    const body = req.body as Record<string, unknown>;
+    try {
+      const topic = updateDiscussionTopic(db, id, {
+        title: typeof body.title === "string" ? body.title : undefined,
+        body: typeof body.body === "string" ? body.body : undefined,
+        authorName: typeof body.authorName === "string" ? body.authorName : undefined,
+        includeInContext: typeof body.includeInContext === "boolean"
+          ? body.includeInContext
+          : undefined,
+      });
+      if (!topic) return res.status(404).json({ error: "Discussion topic not found" });
+      res.json(topic);
+    } catch (error) {
+      res.status(400).json({ error: errorMessage(error) });
+    }
+  });
+
+  app.delete("/api/discussions/:id", (req, res) => {
+    if (!deleteDiscussionTopic(db, numberId(req.params.id))) {
+      return res.status(404).json({ error: "Discussion topic not found" });
+    }
+    res.status(204).end();
+  });
+
+  app.post("/api/discussions/:id/replies", (req, res) => {
+    const topicId = numberId(req.params.id);
+    if (!getDiscussionTopic(db, topicId)) {
+      return res.status(404).json({ error: "Discussion topic not found" });
+    }
+    const body = req.body as Record<string, unknown>;
+    const replyBody = typeof body.body === "string" ? body.body.trim() : "";
+    if (!replyBody) return res.status(400).json({ error: "body is required" });
+    try {
+      const reply = createDiscussionReply(db, topicId, {
+        body: replyBody,
+        authorName: typeof body.authorName === "string" ? body.authorName : "",
+      });
+      res.status(201).json(reply);
+    } catch (error) {
+      res.status(400).json({ error: errorMessage(error) });
+    }
+  });
+
+  app.patch("/api/discussion-replies/:id", (req, res) => {
+    const id = numberId(req.params.id);
+    const body = req.body as Record<string, unknown>;
+    try {
+      const reply = updateDiscussionReply(db, id, {
+        body: typeof body.body === "string" ? body.body : undefined,
+        authorName: typeof body.authorName === "string" ? body.authorName : undefined,
+      });
+      if (!reply) return res.status(404).json({ error: "Discussion reply not found" });
+      res.json(reply);
+    } catch (error) {
+      res.status(400).json({ error: errorMessage(error) });
+    }
+  });
+
+  app.delete("/api/discussion-replies/:id", (req, res) => {
+    if (!deleteDiscussionReply(db, numberId(req.params.id))) {
+      return res.status(404).json({ error: "Discussion reply not found" });
     }
     res.status(204).end();
   });

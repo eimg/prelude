@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   Artifact,
   BootstrapExport,
+  DiscussionReply,
+  DiscussionTopicDetail,
   Document,
   Inception,
   InceptionDetail,
@@ -240,6 +242,86 @@ function InceptionWorkspace({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [primerQuestion, setPrimerQuestion] = useState("");
   const [newDocOpen, setNewDocOpen] = useState(false);
+  const [displayName, setDisplayName] = useState(() => localStorage.getItem("prelude-display-name") ?? "");
+  const [selectedTopicId, setSelectedTopicId] = useState<number | null>(
+    detail.discussions[0]?.id ?? null,
+  );
+  const [topicDraft, setTopicDraft] = useState({ title: "", body: "", includeInContext: false });
+  const [replyDraft, setReplyDraft] = useState({ body: "" });
+  const [composingTopic, setComposingTopic] = useState(false);
+
+  useEffect(() => {
+    if (!detail.discussions.some((topic) => topic.id === selectedTopicId)) {
+      setSelectedTopicId(detail.discussions[0]?.id ?? null);
+    }
+  }, [detail.discussions, selectedTopicId]);
+
+  const selectedTopic = detail.discussions.find((topic) => topic.id === selectedTopicId) ?? null;
+
+  const persistDisplayName = (value: string) => {
+    setDisplayName(value);
+    localStorage.setItem("prelude-display-name", value);
+  };
+
+  const createTopic = useMutation({
+    mutationFn: () => api<DiscussionTopicDetail>(`/api/inceptions/${detail.inception.id}/discussions`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: topicDraft.title,
+        body: topicDraft.body,
+        authorName: displayName,
+        includeInContext: topicDraft.includeInContext,
+      }),
+    }),
+    onSuccess: async (topic) => {
+      setTopicDraft({ title: "", body: "", includeInContext: false });
+      setComposingTopic(false);
+      setSelectedTopicId(topic.id);
+      await onChanged();
+      onToast("Topic opened");
+    },
+  });
+
+  const toggleTopicContext = useMutation({
+    mutationFn: (topic: DiscussionTopicDetail) => api(`/api/discussions/${topic.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ includeInContext: !topic.includeInContext }),
+    }),
+    onSuccess: async () => {
+      await onChanged();
+    },
+  });
+
+  const deleteTopic = useMutation({
+    mutationFn: (id: number) => api(`/api/discussions/${id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await onChanged();
+      onToast("Topic deleted");
+    },
+  });
+
+  const createReply = useMutation({
+    mutationFn: (topicId: number) => api<DiscussionReply>(`/api/discussions/${topicId}/replies`, {
+      method: "POST",
+      body: JSON.stringify({
+        body: replyDraft.body,
+        authorName: displayName,
+      }),
+    }),
+    onSuccess: async () => {
+      setReplyDraft({ body: "" });
+      await onChanged();
+      onToast("Reply posted");
+    },
+  });
+
+  const deleteReply = useMutation({
+    mutationFn: (id: number) => api(`/api/discussion-replies/${id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await onChanged();
+      onToast("Reply deleted");
+    },
+  });
 
   const primerStatus = useQuery({
     queryKey: ["primer-status", detail.inception.id, meta.primerUrl],
@@ -739,6 +821,188 @@ function InceptionWorkspace({
           )}
         </section>
       </div>
+
+      <section className="panel discussion-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Human conversation</p>
+            <h2>Discussion</h2>
+          </div>
+          <button className="button" type="button" onClick={() => setComposingTopic((open) => !open)}>
+            {composingTopic ? "Cancel" : "New topic"}
+          </button>
+        </div>
+        <p className="hint">
+          Anyone can open a topic or reply. Mark a topic Add to context to include the whole thread
+          in the author inventory and bootstrap export.
+        </p>
+        <label className="field display-name-field">
+          <span>Your name</span>
+          <input
+            value={displayName}
+            placeholder="Anonymous"
+            onChange={(event) => persistDisplayName(event.target.value)}
+          />
+        </label>
+
+        {composingTopic && (
+          <form
+            className="discussion-compose"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (topicDraft.title.trim()) createTopic.mutate();
+            }}
+          >
+            <label className="field">
+              <span>Topic title</span>
+              <input
+                value={topicDraft.title}
+                placeholder="What should we decide?"
+                autoFocus
+                required
+                onChange={(event) => setTopicDraft((draft) => ({ ...draft, title: event.target.value }))}
+              />
+            </label>
+            <label className="field">
+              <span>Opening note</span>
+              <textarea
+                rows={3}
+                value={topicDraft.body}
+                placeholder="Optional context for the thread…"
+                onChange={(event) => setTopicDraft((draft) => ({ ...draft, body: event.target.value }))}
+              />
+            </label>
+            <label className="context-toggle">
+              <input
+                type="checkbox"
+                checked={topicDraft.includeInContext}
+                onChange={(event) => setTopicDraft((draft) => ({
+                  ...draft,
+                  includeInContext: event.target.checked,
+                }))}
+              />
+              <span>Add to context</span>
+            </label>
+            <div className="row end">
+              <button className="button primary" type="submit" disabled={!topicDraft.title.trim() || createTopic.isPending}>
+                {createTopic.isPending ? "Opening…" : "Open topic"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="discussion-layout">
+          <ul className="doc-list discussion-topic-list">
+            {detail.discussions.map((topic) => (
+              <li key={topic.id}>
+                <button
+                  type="button"
+                  className={topic.id === selectedTopicId ? "active" : undefined}
+                  onClick={() => setSelectedTopicId(topic.id)}
+                >
+                  <strong>{topic.title}</strong>
+                  <span>
+                    {topic.authorName}
+                    {topic.includeInContext ? " · in context" : ""}
+                    {` · ${topic.replyCount} ${topic.replyCount === 1 ? "reply" : "replies"}`}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {!detail.discussions.length && (
+              <li className="empty-row">No topics yet — open one to start a thread.</li>
+            )}
+          </ul>
+
+          <div className="discussion-thread">
+            {selectedTopic ? (
+              <>
+                <div className="discussion-post">
+                  <div className="discussion-post-meta">
+                    <strong>{selectedTopic.title}</strong>
+                    <span>{selectedTopic.authorName} · {formatTime(selectedTopic.createdAt)}</span>
+                  </div>
+                  {selectedTopic.body.trim() ? (
+                    <p className="discussion-body">{selectedTopic.body}</p>
+                  ) : (
+                    <p className="hint">No opening note.</p>
+                  )}
+                  <div className="discussion-actions">
+                    <label className="context-toggle">
+                      <input
+                        type="checkbox"
+                        checked={selectedTopic.includeInContext}
+                        onChange={() => toggleTopicContext.mutate(selectedTopic)}
+                      />
+                      <span>Add to context</span>
+                    </label>
+                    <button
+                      className="text-button"
+                      type="button"
+                      onClick={() => deleteTopic.mutate(selectedTopic.id)}
+                    >
+                      Delete topic
+                    </button>
+                  </div>
+                </div>
+
+                <ul className="discussion-replies">
+                  {selectedTopic.replies.map((reply) => (
+                    <li key={reply.id} className="discussion-post">
+                      <div className="discussion-post-meta">
+                        <strong>{reply.authorName}</strong>
+                        <span>{formatTime(reply.createdAt)}</span>
+                      </div>
+                      <p className="discussion-body">{reply.body}</p>
+                      <div className="discussion-actions">
+                        <button
+                          className="text-button"
+                          type="button"
+                          onClick={() => deleteReply.mutate(reply.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                  {!selectedTopic.replies.length && (
+                    <li className="empty-row">No replies yet.</li>
+                  )}
+                </ul>
+
+                <form
+                  className="discussion-compose"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (replyDraft.body.trim()) createReply.mutate(selectedTopic.id);
+                  }}
+                >
+                  <label className="field">
+                    <span>Reply</span>
+                    <textarea
+                      rows={3}
+                      value={replyDraft.body}
+                      placeholder="Add a reply…"
+                      onChange={(event) => setReplyDraft({ body: event.target.value })}
+                    />
+                  </label>
+                  <div className="row end">
+                    <button
+                      className="button primary"
+                      type="submit"
+                      disabled={!replyDraft.body.trim() || createReply.isPending}
+                    >
+                      {createReply.isPending ? "Posting…" : "Post reply"}
+                    </button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              <Empty title="Select a topic" body="Open or choose a topic to read replies." />
+            )}
+          </div>
+        </div>
+      </section>
 
       <div className="grid-2 lower-grid">
         <section className="panel">

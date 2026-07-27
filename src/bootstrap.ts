@@ -10,6 +10,7 @@ import {
 import {
   createExportRecord,
   listArtifacts,
+  listContextDiscussions,
   listDocuments,
   listPrimerNotes,
   nextExportVersion,
@@ -31,15 +32,18 @@ export function exportBootstrap(
   const documentsDir = join(exportDir, "documents");
   const artifactsDir = join(exportDir, "artifacts");
   const primerDir = join(exportDir, "primer");
+  const discussionsDir = join(exportDir, "discussions");
   mkdirSync(documentsDir, { recursive: true });
   mkdirSync(artifactsDir, { recursive: true });
   mkdirSync(primerDir, { recursive: true });
+  mkdirSync(discussionsDir, { recursive: true });
 
   const artifacts = listArtifacts(db, inception.id);
   const primerNotes = listPrimerNotes(db, inception.id);
+  const contextDiscussions = listContextDiscussions(db, inception.id);
   const acceptedAt = Date.now();
 
-  writeFileSync(join(exportDir, "INDEX.md"), renderIndexMarkdown(inception, documents), "utf8");
+  writeFileSync(join(exportDir, "INDEX.md"), renderIndexMarkdown(inception, documents, contextDiscussions), "utf8");
 
   for (const document of documents) {
     const target = join(documentsDir, document.path);
@@ -86,6 +90,28 @@ export function exportBootstrap(
     return payload;
   });
 
+  const discussionPayload = contextDiscussions.map((topic) => {
+    const payload = {
+      topicId: topic.id,
+      title: topic.title,
+      authorName: topic.authorName,
+      body: topic.body,
+      createdAt: topic.createdAt,
+      replies: topic.replies.map((reply) => ({
+        id: reply.id,
+        authorName: reply.authorName,
+        body: reply.body,
+        createdAt: reply.createdAt,
+      })),
+    };
+    writeFileSync(
+      join(discussionsDir, `topic-${topic.id}.json`),
+      JSON.stringify(payload, null, 2),
+      "utf8",
+    );
+    return payload;
+  });
+
   const manifest: BootstrapManifest = {
     schemaVersion: BOOTSTRAP_SCHEMA_VERSION,
     inceptionId: inception.id,
@@ -104,11 +130,13 @@ export function exportBootstrap(
     })),
     artifacts: artifactRefs,
     primerNotes: primerPayload,
+    discussions: discussionPayload,
     files: {
       indexMarkdown: "INDEX.md",
       documentsDir: "documents",
       artifactsDir: "artifacts",
       primerDir: "primer",
+      discussionsDir: "discussions",
     },
   };
 
@@ -128,10 +156,14 @@ export function exportBootstrap(
 export function renderIndexMarkdown(
   inception: Inception,
   documents: Array<{ path: string; title: string }>,
+  discussions: Array<{ title: string; id: number }> = [],
 ): string {
   const listing = documents.length
     ? documents.map((doc) => `- [${doc.title}](documents/${doc.path}) — \`${doc.path}\``).join("\n")
     : "_No documents yet._";
+  const discussionListing = discussions.length
+    ? discussions.map((topic) => `- [${topic.title}](discussions/topic-${topic.id}.json)`).join("\n")
+    : "_No discussion posts marked for context._";
   return [
     `# ${inception.name}`,
     "",
@@ -144,6 +176,10 @@ export function renderIndexMarkdown(
     "## Documents",
     "",
     listing,
+    "",
+    "## Discussions (in context)",
+    "",
+    discussionListing,
     "",
   ].join("\n");
 }

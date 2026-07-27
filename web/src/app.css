@@ -530,6 +530,80 @@ input:focus, textarea:focus {
 .list li:first-child { border-top: 0; padding-top: 0; }
 .list strong { display: block; font-size: 0.88rem; }
 .list span, .meta, .hint { color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
+
+.discussion-panel { margin-top: 12px; }
+.display-name-field { max-width: 280px; }
+.discussion-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr;
+  gap: 14px;
+  margin-top: 12px;
+}
+.discussion-topic-list { margin: 0; }
+.discussion-thread {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.discussion-compose {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.discussion-post {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(207, 216, 228, 0.8);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.discussion-post-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.discussion-post-meta strong { font-size: 0.9rem; }
+.discussion-post-meta span { color: var(--muted); font-size: 0.74rem; }
+.discussion-body {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.discussion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.discussion-replies {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.context-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+.context-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}
 .export-status {
   display: inline-block;
   margin: 2px 0 4px;
@@ -630,6 +704,7 @@ input:focus, textarea:focus {
   }
   .doc-list li { min-width: 0; }
   .grid-2 { grid-template-columns: 1fr; }
+  .discussion-layout { grid-template-columns: 1fr; }
   .location-hint { padding-inline: 16px; }
 }
 

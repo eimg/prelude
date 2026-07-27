@@ -87,6 +87,30 @@ function migrate(db: Database.Database): void {
       UNIQUE(inception_id, version)
     );
 
+    CREATE TABLE IF NOT EXISTS discussion_topics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      inception_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '',
+      include_in_context INTEGER NOT NULL DEFAULT 0
+        CHECK(include_in_context IN (0, 1)),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (inception_id) REFERENCES inceptions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS discussion_replies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      topic_id INTEGER NOT NULL,
+      inception_id INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      author_name TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (topic_id) REFERENCES discussion_topics(id) ON DELETE CASCADE,
+      FOREIGN KEY (inception_id) REFERENCES inceptions(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_documents_inception
       ON documents(inception_id, path);
     CREATE INDEX IF NOT EXISTS idx_artifacts_inception
@@ -95,6 +119,10 @@ function migrate(db: Database.Database): void {
       ON primer_notes(inception_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_exports_inception
       ON bootstrap_exports(inception_id, version DESC);
+    CREATE INDEX IF NOT EXISTS idx_discussion_topics_inception
+      ON discussion_topics(inception_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_discussion_replies_topic
+      ON discussion_replies(topic_id, created_at ASC);
   `);
 
   migrateLegacyPlanFields(db);

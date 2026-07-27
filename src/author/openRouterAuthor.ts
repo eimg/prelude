@@ -176,6 +176,17 @@ function buildInventoryPrompt(inventory: AuthorInventory): string {
   const primer = inventory.primerNotes.length
     ? inventory.primerNotes.map((note) => `- Q: ${note.question}\n  A: ${note.answerPreview}`).join("\n")
     : "- (none)";
+  const discussions = inventory.discussions.length
+    ? inventory.discussions.map((topic) => {
+      const opener = topic.bodyPreview
+        ? `  ${topic.authorName}: ${topic.bodyPreview}`
+        : "  (empty opener)";
+      const replies = topic.replies.length
+        ? topic.replies.map((reply) => `  - ${reply.authorName}: ${reply.bodyPreview}`).join("\n")
+        : "  - (no replies)";
+      return `- ${topic.title}\n${opener}\n${replies}`;
+    }).join("\n")
+    : "- (none)";
   return [
     "Current inception inventory:",
     `Name: ${inventory.inceptionName}`,
@@ -190,5 +201,8 @@ function buildInventoryPrompt(inventory: AuthorInventory): string {
     "",
     "Saved Primer notes (grounding from Primer; reuse these, do not invent org facts):",
     primer,
+    "",
+    "Human discussion topics marked include-in-context (full thread; treat as optional grounding):",
+    discussions,
   ].join("\n");
 }

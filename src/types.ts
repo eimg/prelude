@@ -78,6 +78,45 @@ export interface PrimerNote {
   createdAt: number;
 }
 
+/** Human discussion thread scoped to an inception. */
+export interface DiscussionTopic {
+  id: number;
+  inceptionId: number;
+  title: string;
+  body: string;
+  authorName: string;
+  /** When true, the whole topic thread is included in author inventory / bootstrap context. */
+  includeInContext: boolean;
+  replyCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DiscussionReply {
+  id: number;
+  topicId: number;
+  inceptionId: number;
+  body: string;
+  authorName: string;
+  createdAt: number;
+}
+
+export interface DiscussionTopicDetail extends DiscussionTopic {
+  replies: DiscussionReply[];
+}
+
+export interface DiscussionTopicInput {
+  title: string;
+  body?: string;
+  authorName?: string;
+  includeInContext?: boolean;
+}
+
+export interface DiscussionReplyInput {
+  body: string;
+  authorName?: string;
+}
+
 export interface BootstrapExport {
   id: number;
   inceptionId: number;
@@ -131,6 +170,21 @@ export interface BootstrapPrimerNote {
   createdAt: number;
 }
 
+/** Opt-in discussion posts included in bootstrap when flagged for context. */
+export interface BootstrapDiscussion {
+  topicId: number;
+  title: string;
+  authorName: string;
+  body: string;
+  createdAt: number;
+  replies: Array<{
+    id: number;
+    authorName: string;
+    body: string;
+    createdAt: number;
+  }>;
+}
+
 /** Helix bootstrap pickup contract — plan is freeform docs + brief. */
 export interface BootstrapManifest {
   schemaVersion: typeof BOOTSTRAP_SCHEMA_VERSION;
@@ -145,11 +199,14 @@ export interface BootstrapManifest {
   documents: BootstrapDocument[];
   artifacts: BootstrapArtifactRef[];
   primerNotes: BootstrapPrimerNote[];
+  /** Discussion topics marked includeInContext (full thread). */
+  discussions: BootstrapDiscussion[];
   files: {
     indexMarkdown: string;
     documentsDir: string;
     artifactsDir: string;
     primerDir: string;
+    discussionsDir: string;
   };
 }
 
@@ -168,6 +225,7 @@ export interface InceptionDetail {
   documents: Document[];
   artifacts: Artifact[];
   primerNotes: PrimerNote[];
+  discussions: DiscussionTopicDetail[];
   exports: BootstrapExport[];
   recommendations: RecommendedDocument[];
   dataDir: string;

@@ -4,6 +4,11 @@ import type {
   Artifact,
   BootstrapExport,
   BootstrapExportCatalogItem,
+  DiscussionReply,
+  DiscussionReplyInput,
+  DiscussionTopic,
+  DiscussionTopicDetail,
+  DiscussionTopicInput,
   Document,
   DocumentInput,
   DocumentKind,
@@ -60,6 +65,27 @@ type PrimerNoteRow = {
   answer: string;
   project_id: string;
   evidence_json: string;
+  created_at: number;
+};
+
+type DiscussionTopicRow = {
+  id: number;
+  inception_id: number;
+  title: string;
+  body: string;
+  author_name: string;
+  include_in_context: number;
+  reply_count: number;
+  created_at: number;
+  updated_at: number;
+};
+
+type DiscussionReplyRow = {
+  id: number;
+  topic_id: number;
+  inception_id: number;
+  body: string;
+  author_name: string;
   created_at: number;
 };
 
@@ -342,6 +368,182 @@ export function deletePrimerNote(db: Database.Database, id: number): boolean {
   return true;
 }
 
+const topicListSql = `
+  SELECT
+    t.*,
+    (SELECT COUNT(*) FROM discussion_replies r WHERE r.topic_id = t.id) AS reply_count
+  FROM discussion_topics t
+`;
+
+export function listDiscussionTopics(db: Database.Database, inceptionId: number): DiscussionTopic[] {
+  const rows = db.prepare(`
+    ${topicListSql}
+    WHERE t.inception_id = ?
+    ORDER BY t.created_at DESC, t.id DESC
+  `).all(inceptionId) as DiscussionTopicRow[];
+  return rows.map(toDiscussionTopic);
+}
+
+export function listDiscussionTopicDetails(
+  db: Database.Database,
+  inceptionId: number,
+): DiscussionTopicDetail[] {
+  const topics = listDiscussionTopics(db, inceptionId);
+  return topics.map((topic) => ({
+    ...topic,
+    replies: listDiscussionReplies(db, topic.id),
+  }));
+}
+
+/** Topics flagged for author inventory and bootstrap context (full thread). */
+export function listContextDiscussions(
+  db: Database.Database,
+  inceptionId: number,
+): DiscussionTopicDetail[] {
+  return listDiscussionTopicDetails(db, inceptionId)
+    .filter((topic) => topic.includeInContext);
+}
+
+export function getDiscussionTopic(db: Database.Database, id: number): DiscussionTopic | undefined {
+  const row = db.prepare(`${topicListSql} WHERE t.id = ?`).get(id) as DiscussionTopicRow | undefined;
+  return row ? toDiscussionTopic(row) : undefined;
+}
+
+export function createDiscussionTopic(
+  db: Database.Database,
+  inceptionId: number,
+  input: DiscussionTopicInput,
+): DiscussionTopic {
+  const title = input.title.trim();
+  if (!title) throw new Error("title is required");
+  const now = Date.now();
+  const result = db.prepare(`
+    INSERT INTO discussion_topics (
+      inception_id, title, body, author_name, include_in_context, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    inceptionId,
+    title,
+    input.body?.trim() ?? "",
+    (input.authorName ?? "").trim() || "Anonymous",
+    input.includeInContext ? 1 : 0,
+    now,
+    now,
+  );
+  touchInception(db, inceptionId);
+  return getDiscussionTopic(db, Number(result.lastInsertRowid))!;
+}
+
+export function updateDiscussionTopic(
+  db: Database.Database,
+  id: number,
+  input: Partial<DiscussionTopicInput>,
+): DiscussionTopic | undefined {
+  const current = getDiscussionTopic(db, id);
+  if (!current) return undefined;
+  const title = input.title !== undefined ? input.title.trim() : current.title;
+  if (!title) throw new Error("title is required");
+  const now = Date.now();
+  db.prepare(`
+    UPDATE discussion_topics
+    SET title = ?, body = ?, author_name = ?, include_in_context = ?, updated_at = ?
+    WHERE id = ?
+  `).run(
+    title,
+    input.body !== undefined ? input.body.trim() : current.body,
+    input.authorName !== undefined
+      ? (input.authorName.trim() || "Anonymous")
+      : current.authorName,
+    input.includeInContext !== undefined
+      ? (input.includeInContext ? 1 : 0)
+      : (current.includeInContext ? 1 : 0),
+    now,
+    id,
+  );
+  touchInception(db, current.inceptionId);
+  return getDiscussionTopic(db, id);
+}
+
+export function deleteDiscussionTopic(db: Database.Database, id: number): boolean {
+  const current = getDiscussionTopic(db, id);
+  if (!current) return false;
+  db.prepare("DELETE FROM discussion_topics WHERE id = ?").run(id);
+  touchInception(db, current.inceptionId);
+  return true;
+}
+
+export function listDiscussionReplies(db: Database.Database, topicId: number): DiscussionReply[] {
+  const rows = db.prepare(`
+    SELECT * FROM discussion_replies
+    WHERE topic_id = ?
+    ORDER BY created_at ASC, id ASC
+  `).all(topicId) as DiscussionReplyRow[];
+  return rows.map(toDiscussionReply);
+}
+
+export function getDiscussionReply(db: Database.Database, id: number): DiscussionReply | undefined {
+  const row = db.prepare("SELECT * FROM discussion_replies WHERE id = ?").get(id) as DiscussionReplyRow | undefined;
+  return row ? toDiscussionReply(row) : undefined;
+}
+
+export function createDiscussionReply(
+  db: Database.Database,
+  topicId: number,
+  input: DiscussionReplyInput,
+): DiscussionReply {
+  const topic = getDiscussionTopic(db, topicId);
+  if (!topic) throw new Error("Discussion topic not found");
+  const body = input.body.trim();
+  if (!body) throw new Error("body is required");
+  const now = Date.now();
+  const result = db.prepare(`
+    INSERT INTO discussion_replies (
+      topic_id, inception_id, body, author_name, created_at
+    ) VALUES (?, ?, ?, ?, ?)
+  `).run(
+    topicId,
+    topic.inceptionId,
+    body,
+    (input.authorName ?? "").trim() || "Anonymous",
+    now,
+  );
+  db.prepare("UPDATE discussion_topics SET updated_at = ? WHERE id = ?").run(now, topicId);
+  touchInception(db, topic.inceptionId);
+  return getDiscussionReply(db, Number(result.lastInsertRowid))!;
+}
+
+export function updateDiscussionReply(
+  db: Database.Database,
+  id: number,
+  input: Partial<DiscussionReplyInput>,
+): DiscussionReply | undefined {
+  const current = getDiscussionReply(db, id);
+  if (!current) return undefined;
+  const body = input.body !== undefined ? input.body.trim() : current.body;
+  if (!body) throw new Error("body is required");
+  db.prepare(`
+    UPDATE discussion_replies
+    SET body = ?, author_name = ?
+    WHERE id = ?
+  `).run(
+    body,
+    input.authorName !== undefined
+      ? (input.authorName.trim() || "Anonymous")
+      : current.authorName,
+    id,
+  );
+  touchInception(db, current.inceptionId);
+  return getDiscussionReply(db, id);
+}
+
+export function deleteDiscussionReply(db: Database.Database, id: number): boolean {
+  const current = getDiscussionReply(db, id);
+  if (!current) return false;
+  db.prepare("DELETE FROM discussion_replies WHERE id = ?").run(id);
+  touchInception(db, current.inceptionId);
+  return true;
+}
+
 export function listExports(db: Database.Database, inceptionId: number): BootstrapExport[] {
   const rows = db.prepare(`
     SELECT * FROM bootstrap_exports WHERE inception_id = ? ORDER BY version DESC
@@ -489,6 +691,31 @@ function toPrimerNote(row: PrimerNoteRow): PrimerNote {
     answer: row.answer,
     projectId: row.project_id,
     evidenceJson: row.evidence_json,
+    createdAt: row.created_at,
+  };
+}
+
+function toDiscussionTopic(row: DiscussionTopicRow): DiscussionTopic {
+  return {
+    id: row.id,
+    inceptionId: row.inception_id,
+    title: row.title,
+    body: row.body,
+    authorName: row.author_name,
+    includeInContext: Boolean(row.include_in_context),
+    replyCount: Number(row.reply_count ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toDiscussionReply(row: DiscussionReplyRow): DiscussionReply {
+  return {
+    id: row.id,
+    topicId: row.topic_id,
+    inceptionId: row.inception_id,
+    body: row.body,
+    authorName: row.author_name,
     createdAt: row.created_at,
   };
 }
