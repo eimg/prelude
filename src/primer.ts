@@ -29,6 +29,14 @@ export interface PrimerStatus {
   checkedAt: number;
 }
 
+export interface PrimerCredential {
+  authorization?: string;
+  cookie?: string;
+  trustedOrigins?: string[];
+}
+
+const DEFAULT_TRUSTED_PRIMER_ORIGIN = "http://127.0.0.1:8317";
+
 export function normalizePrimerUrl(value: string): string {
   let url: URL;
   try {
@@ -89,9 +97,12 @@ export async function checkPrimerHealth(
 export async function listPrimerAccounts(
   fetchFn: FetchFn,
   primerUrl: string,
+  credential: PrimerCredential = {},
 ): Promise<PrimerAccountsResponse> {
   const baseUrl = normalizePrimerUrl(primerUrl);
-  const response = await fetchFn(`${baseUrl}/api/accounts`);
+  const response = await fetchFn(`${baseUrl}/api/accounts`, {
+    headers: credentialHeaders(baseUrl, credential),
+  });
   const body = await readJson(response, "list Primer accounts") as {
     users?: PrimerAccountSummary[];
     projects?: Array<{ id: string; name?: string }>;
@@ -102,37 +113,40 @@ export async function listPrimerAccounts(
   };
 }
 
-/**
- * Uses Primer's session + grounded chat API. Cookie jar is process-local via fetch headers.
- */
+/** Uses delegated Identity credentials, or a short-lived local Primer session in standalone mode. */
 export async function askPrimer(
   fetchFn: FetchFn,
   input: {
     primerUrl: string;
-    userId: string;
+    userId?: string;
     question: string;
     projectId?: string;
     limit?: number;
+    credential?: PrimerCredential;
   },
 ): Promise<PrimerAskResult> {
   const baseUrl = normalizePrimerUrl(input.primerUrl);
-  const userId = input.userId.trim();
+  const userId = input.userId?.trim() ?? "";
   const question = input.question.trim();
-  if (!userId) throw new PrimerClientError("Primer user id is required");
+  const credential = input.credential ?? {};
+  const delegated = Boolean(credential.authorization || credential.cookie);
+  if (delegated) assertTrustedCredentialDestination(baseUrl, credential.trustedOrigins);
+  if (!delegated && !userId) throw new PrimerClientError("Primer user id is required in standalone mode");
   if (!question) throw new PrimerClientError("A Primer question is required");
 
-  const sessionResponse = await fetchFn(`${baseUrl}/api/session`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId }),
-  });
-  const cookie = sessionCookie(sessionResponse.headers.get("set-cookie"));
-  if (!cookie) {
-    await readJson(sessionResponse, "create Primer session");
-    throw new PrimerClientError("Primer did not return a session cookie");
-  }
-  if (!sessionResponse.ok) {
-    await readJson(sessionResponse, "create Primer session");
+  let localCookie: string | undefined;
+  if (!delegated) {
+    const sessionResponse = await fetchFn(`${baseUrl}/api/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId }),
+    });
+    localCookie = sessionCookie(sessionResponse.headers.get("set-cookie"));
+    if (!localCookie) {
+      await readJson(sessionResponse, "create Primer session");
+      throw new PrimerClientError("Primer did not return a session cookie");
+    }
+    if (!sessionResponse.ok) await readJson(sessionResponse, "create Primer session");
   }
 
   try {
@@ -140,7 +154,8 @@ export async function askPrimer(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Cookie: cookie,
+        ...credentialHeaders(baseUrl, credential),
+        ...(localCookie ? { Cookie: localCookie } : {}),
       },
       body: JSON.stringify({
         question,
@@ -163,10 +178,48 @@ export async function askPrimer(
       raw: answer,
     };
   } finally {
-    await fetchFn(`${baseUrl}/api/session`, {
-      method: "DELETE",
-      headers: { Cookie: cookie },
-    }).catch(() => undefined);
+    if (localCookie) {
+      await fetchFn(`${baseUrl}/api/session`, {
+        method: "DELETE",
+        headers: { Cookie: localCookie },
+      }).catch(() => undefined);
+    }
+  }
+}
+
+function credentialHeaders(baseUrl: string, credential: PrimerCredential): Record<string, string> {
+  if (credential.authorization || credential.cookie) {
+    assertTrustedCredentialDestination(baseUrl, credential.trustedOrigins);
+  }
+  return {
+    ...(credential.authorization ? { Authorization: credential.authorization } : {}),
+    ...(credential.cookie ? { Cookie: credential.cookie } : {}),
+  };
+}
+
+export function trustedPrimerOrigins(
+  raw = process.env.PRELUDE_TRUSTED_PRIMER_ORIGINS ?? DEFAULT_TRUSTED_PRIMER_ORIGIN,
+): string[] {
+  return raw
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => {
+      try {
+        return new URL(value).origin;
+      } catch {
+        throw new PrimerClientError(`Invalid trusted Primer origin: ${value}`);
+      }
+    });
+}
+
+function assertTrustedCredentialDestination(baseUrl: string, configured?: string[]): void {
+  const destination = new URL(baseUrl).origin;
+  const allowed = configured?.map((value) => new URL(value).origin) ?? trustedPrimerOrigins();
+  if (!allowed.includes(destination)) {
+    throw new PrimerClientError(
+      `Refusing to forward authentication credentials to untrusted Primer origin: ${destination}`,
+    );
   }
 }
 

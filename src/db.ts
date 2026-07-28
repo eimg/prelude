@@ -127,6 +127,16 @@ function migrate(db: Database.Database): void {
 
   migrateLegacyPlanFields(db);
   migrateExportAdoptionFields(db);
+  migrateDefaultServiceUrls(db);
+}
+
+/** Move only the former suite default; custom Primer endpoints remain unchanged. */
+function migrateDefaultServiceUrls(db: Database.Database): void {
+  const version = db.pragma("user_version", { simple: true }) as number;
+  if (version >= 1) return;
+  db.prepare("UPDATE inceptions SET primer_url = ? WHERE primer_url = ?")
+    .run("http://127.0.0.1:8317", "http://127.0.0.1:8318");
+  db.pragma("user_version = 1");
 }
 
 function migrateExportAdoptionFields(db: Database.Database): void {

@@ -10,6 +10,7 @@ does not call Helix directly.
 
 | Project | Local path | Responsibility |
 |---|---|---|
+| Acme Identity | `~/Desktop/acme/acme-identity` | Suite users, roles, sessions, service tokens, and principal resolution. |
 | Primer | `~/Desktop/acme/primer` | Knowledge product; Prelude may query it over HTTP. |
 | Prelude | `~/Desktop/acme/prelude` | Inception drafting and bootstrap artifact export. |
 | Helix | `~/Desktop/acme/helix` | Agent control plane; consumes Prelude exports for empty-workspace bootstrap. |
@@ -29,9 +30,16 @@ does not call Helix directly.
   `PRELUDE_DATA_DIR` / `./data`; the UI only hints that location.
 - Primer remains authoritative for organizational evidence. Prelude stores only
   query snapshots needed for bootstrap context.
+- In Acme Identity mode, Prelude delegates the caller credential to Primer; it
+  never selects a Primer actor. Standalone mode may retain an explicit fixture
+  user ID so both products remain independently runnable.
 - Helix owns bootstrap execution (`helix bootstrap` / Bootstrap UI). Do not add a Prelude→Helix trigger path
   until the pickup contract is intentional and specialist execution is fully wired.
 - After bootstrap, ongoing feature work belongs to Projects → Issues → Helix.
+- Prelude owns its principal and auth-adapter contract plus its permission policy.
+  It is standalone by default; Acme Identity is one optional HTTP adapter. Gates
+  use permission strings, never builtin role names, so custom roles and alternate
+  providers remain usable without Prelude domain changes.
 
 ## Architecture
 
@@ -40,7 +48,7 @@ does not call Helix directly.
 - SQLite state in `data/prelude.db` (`PRELUDE_DATA_DIR`).
 - Artifact bytes live under `data/artifacts/`.
 - Exports live under `data/exports/<id>/v<n>/`.
-- Default port **8321**.
+- Default port **8318**.
 
 ## Working rules
 
@@ -48,3 +56,5 @@ does not call Helix directly.
 2. Keep Prelude runnable without Primer or Helix; Primer calls are optional.
 3. Preserve `prelude.bootstrap.v1` field meaning when changing exports.
 4. Before committing cross-cutting changes, run `npm run verify` (typecheck, test, and build).
+5. Keep `PRELUDE_AUTH_PROVIDER=standalone` as the default. External auth belongs
+   only in the Express host through a replaceable adapter.

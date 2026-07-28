@@ -53,6 +53,14 @@ import {
 } from "./exportServe.js";
 import { DEFAULT_PRIMER_URL, type DocumentKind, type InceptionStatus } from "./types.js";
 import { attachHmr, webAssets, webFromSource, webIndex } from "./webAssets.js";
+import {
+  authenticateRequests,
+  authorizePreludeRequest,
+  createAuthAdapterFromEnv,
+  sameOriginWrites,
+  sessionRoutes,
+  type PreludeAuthAdapter,
+} from "./auth.js";
 
 const documentKinds = new Set<DocumentKind>(["markdown", "text", "link"]);
 const inceptionStatuses = new Set<InceptionStatus>(["drafting", "accepted", "exported"]);
@@ -61,20 +69,32 @@ const MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
 export function createApp({
   db,
   fetchFn = fetch,
+  authAdapter = createAuthAdapterFromEnv(),
   dataDir = resolveDataDir(),
   createAuthor = () => createDefaultAuthor(fetchFn),
 }: {
   db: Database.Database;
   fetchFn?: FetchFn;
+  authAdapter?: PreludeAuthAdapter;
   dataDir?: string;
   createAuthor?: () => Author;
 }): Express {
   const app = express();
   const authorService = new AuthorService(db, createAuthor);
+  app.use("/api", (_req, res, next) => {
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("referrer-policy", "no-referrer");
+    next();
+  });
   app.use(express.json({ limit: "6mb" }));
+  app.use("/api", sameOriginWrites());
   app.use(webAssets());
 
   app.get("/api/health", (_req, res) => res.json({ ok: true, service: "prelude" }));
+  sessionRoutes(app, authAdapter);
+
+  app.use("/api", authenticateRequests(authAdapter), authorizePreludeRequest);
   app.get("/api/status", (_req, res) => {
     res.json({
       ok: true,
@@ -365,7 +385,10 @@ export function createApp({
     if (!inception) return res.status(404).json({ error: "Inception not found" });
     if (!inception.primerUrl) return res.status(400).json({ error: "Set a Primer URL first" });
     try {
-      res.json(await listPrimerAccounts(fetchFn, inception.primerUrl));
+      res.json(await listPrimerAccounts(fetchFn, inception.primerUrl, {
+        authorization: req.headers.authorization,
+        cookie: req.headers.cookie,
+      }));
     } catch (error) {
       res.status(502).json({ error: errorMessage(error) });
     }
@@ -382,7 +405,6 @@ export function createApp({
     const userId = text(body.userId) ?? inception.primerUserId;
     const projectId = text(body.projectId) ?? inception.primerProjectId;
     if (!primerUrl) return res.status(400).json({ error: "primerUrl is required" });
-    if (!userId) return res.status(400).json({ error: "primer userId is required" });
 
     try {
       const result = await askPrimer(fetchFn, {
@@ -390,6 +412,10 @@ export function createApp({
         userId,
         question,
         projectId: projectId || undefined,
+        credential: {
+          authorization: req.headers.authorization,
+          cookie: req.headers.cookie,
+        },
       });
       const note = createPrimerNote(db, inceptionId, {
         question: result.question,

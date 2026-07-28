@@ -17,7 +17,7 @@ describe("author turn lifecycle", () => {
     const inception = createInception(db, {
       name: "Demo",
       brief: "",
-      primerUrl: "http://127.0.0.1:8318",
+      primerUrl: "http://127.0.0.1:8317",
       primerUserId: "",
       primerProjectId: "",
       targetWorkspacePath: "",
@@ -66,7 +66,7 @@ describe("author turn lifecycle", () => {
     const inception = createInception(db, {
       name: "Demo",
       brief: "",
-      primerUrl: "http://127.0.0.1:8318",
+      primerUrl: "http://127.0.0.1:8317",
       primerUserId: "",
       primerProjectId: "",
       targetWorkspacePath: "",

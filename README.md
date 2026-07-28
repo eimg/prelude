@@ -8,11 +8,12 @@ bootstrap artifacts Helix can pick up in an empty workspace.
 
 ## Acme development testbed
 
-Prelude is one of six related projects. They remain separate products with
+Prelude is one of seven related projects. They remain separate products with
 separate responsibilities.
 
 | Project | Role |
 |---|---|
+| **[Acme Identity](https://github.com/eimg/acme-identity)** | Optional suite auth provider over Prelude's replaceable HTTP adapter |
 | **[Primer](https://github.com/eimg/primer)** | Knowledge / evidence product; Prelude can query it over HTTP |
 | **Prelude** (this repo) | Inception drafting and bootstrap export |
 | **[Helix](https://github.com/eimg/helix)** | Agent control plane; consumes Prelude bootstrap exports for empty-workspace bootstrap |
@@ -32,7 +33,38 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:8321](http://127.0.0.1:8321).
+Open [http://127.0.0.1:8318](http://127.0.0.1:8318).
+
+Prelude defaults to `PRELUDE_AUTH_PROVIDER=standalone`, which resolves a local
+admin principal without credentials, network access, or sibling packages. Auth is
+confined to the Express host; inception state, authoring, exports, and the CLI
+remain independent. For Acme suite sign-in and role checks, select the optional
+plain-HTTP adapter:
+
+```bash
+# in ../acme-identity
+ACME_AUTH_MODE=local npm run dev
+
+# in this repository
+PRELUDE_AUTH_PROVIDER=acme-identity PRELUDE_AUTH_URL=http://127.0.0.1:8316 npm run dev
+```
+
+The UI signs in through Prelude, which forwards sessions only when the selected
+adapter supports them. Prelude translates external principals into a Prelude-owned
+shape and never branches on provider role names. Routes and controls use `prelude.read`,
+`prelude.write`, `prelude.export`, `prelude.discuss`, `prelude.context`, and
+`primer.ask`, so later custom roles work by receiving the relevant permissions.
+
+When Primer also uses Acme Identity, Prelude forwards the authenticated caller's
+cookie or bearer credential to Primer. Primer resolves that same person to its
+own knowledge actor and applies its own groups/ACLs; Prelude does not send a
+selectable actor ID. With standalone Primer, the existing fixture user field
+remains available for independent local development.
+
+Delegated credentials are sent only to origins listed in
+`PRELUDE_TRUSTED_PRIMER_ORIGINS` (default `http://127.0.0.1:8317`). A different
+Primer URL remains usable without delegated credentials, but Prelude fails closed
+instead of forwarding a cookie or bearer token to an untrusted origin.
 
 Optional live authoring (otherwise a local FakeAuthor is used):
 
@@ -51,7 +83,7 @@ Data lives in `./data` (`prelude.db`, `artifacts/`, `exports/`). Override with
    create documents manually with any path you want.
 3. Recommended starters (`intent.md`, `goals.md`, …) are optional chips — not a
    fixed plan schema.
-4. Open **Primer** from the nav anytime (defaults to `http://127.0.0.1:8318`,
+4. Open **Primer** from the nav anytime (defaults to `http://127.0.0.1:8317`,
    overridable per inception in the UI); ask it for context and save notes here.
 5. Accept, then **Export for Helix**. Artifacts stay under Prelude’s data folder
    (shown as a location hint in the UI).
@@ -62,7 +94,7 @@ See [`docs/bootstrap-contract.md`](./docs/bootstrap-contract.md).
 
 ```bash
 npm run dev           # serve with auto-restart; UI is served from web/ over HMR
-npm run dev:web       # standalone Vite UI with /api proxy to 8321
+npm run dev:web       # standalone Vite UI with /api proxy to 8318
 npm run typecheck
 npm test
 npm run build

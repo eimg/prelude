@@ -14,9 +14,10 @@ import type {
 } from "../../src/types";
 import type { PrimerStatus as PrimerServiceStatus } from "../../src/primer";
 import type { AuthorSession } from "../../src/author/types";
+import type { PreludePrincipal as Principal } from "../../src/auth";
 import { api, fileToBase64, formatTime } from "./api";
 
-const FALLBACK_PRIMER_URL = "http://127.0.0.1:8318";
+const FALLBACK_PRIMER_URL = "http://127.0.0.1:8317";
 
 type MetaDraft = {
   name: string;
@@ -24,6 +25,12 @@ type MetaDraft = {
   primerUrl: string;
   primerUserId: string;
   primerProjectId: string;
+};
+
+type AuthSession = {
+  schemaVersion: "prelude.session.v1";
+  provider: string;
+  principal: Principal;
 };
 
 function fromInception(inception: Inception): MetaDraft {
@@ -38,13 +45,21 @@ function fromInception(inception: Inception): MetaDraft {
 
 export function App() {
   const queryClient = useQueryClient();
+  const auth = useQuery({
+    queryKey: ["auth-session"],
+    queryFn: () => api<AuthSession>("/api/auth/session"),
+    retry: false,
+  });
+  const authenticated = Boolean(auth.data?.principal);
   const status = useQuery({
     queryKey: ["status"],
     queryFn: () => api<PreludeStatus>("/api/status"),
+    enabled: authenticated,
   });
   const inceptions = useQuery({
     queryKey: ["inceptions"],
     queryFn: () => api<Inception[]>("/api/inceptions"),
+    enabled: authenticated,
   });
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     const saved = Number(localStorage.getItem("prelude-inception-id"));
@@ -52,6 +67,16 @@ export function App() {
   });
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState("");
+  const principal = auth.data?.principal;
+  const canWrite = Boolean(principal && hasPermission(principal, "prelude.write"));
+
+  const signOut = useMutation({
+    mutationFn: () => api("/api/auth/session", { method: "DELETE" }),
+    onSuccess: async () => {
+      queryClient.clear();
+      await auth.refetch();
+    },
+  });
 
   useEffect(() => {
     if (!inceptions.data?.length) {
@@ -109,6 +134,18 @@ export function App() {
     },
   });
 
+  if (auth.isLoading) return <AuthLoading />;
+  if (!principal) {
+    return (
+      <Login
+        error={auth.error?.message === "Authentication required" ? undefined : auth.error?.message}
+        onSignedIn={async () => {
+          await queryClient.invalidateQueries({ queryKey: ["auth-session"] });
+        }}
+      />
+    );
+  }
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -124,10 +161,21 @@ export function App() {
             <span>Open Primer</span>
             <ExternalIcon />
           </a>
-          <button className="button primary" type="button" onClick={() => setCreating(true)}>
-            <IconPlus />
-            New inception
-          </button>
+          <div className="identity-chip" title={principal.permissions.join(", ")}>
+            <strong>{principal.displayName}</strong>
+            <span>{principal.roles.join(", ") || principal.kind}</span>
+          </div>
+          {auth.data?.provider !== "standalone" && (
+            <button className="button ghost" type="button" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+              Sign out
+            </button>
+          )}
+          {canWrite && (
+            <button className="button primary" type="button" onClick={() => setCreating(true)}>
+              <IconPlus />
+              New inception
+            </button>
+          )}
         </div>
       </header>
       {locationHint && (
@@ -158,16 +206,20 @@ export function App() {
         <main className="main">
           {inceptions.isLoading ? (
             <Empty title="Opening Prelude…" />
+          ) : inceptions.isError ? (
+            <Empty title="Could not open Prelude" body={inceptions.error.message} />
           ) : !inceptions.data?.length ? (
             <Empty
               title="Prelude"
               body="Describe what you want to build. The author proposes freeform documents; you review, apply, and export bootstrap artifacts for Helix."
-              actionLabel="Create first inception"
-              onAction={() => setCreating(true)}
+              actionLabel={canWrite ? "Create first inception" : undefined}
+              onAction={canWrite ? () => setCreating(true) : undefined}
             />
           ) : detail.data ? (
             <InceptionWorkspace
               detail={detail.data}
+              principal={principal}
+              authProvider={auth.data?.provider ?? "standalone"}
               authorMode={status.data?.authorMode}
               authorModel={status.data?.authorModel}
               onToast={showToast}
@@ -220,6 +272,8 @@ export function App() {
 
 function InceptionWorkspace({
   detail,
+  principal,
+  authProvider,
   authorMode,
   authorModel,
   onToast,
@@ -227,6 +281,8 @@ function InceptionWorkspace({
   onChanged,
 }: {
   detail: InceptionDetail;
+  principal: Principal;
+  authProvider: string;
   authorMode?: "openrouter" | "fake";
   authorModel?: string;
   onToast: (message: string) => void;
@@ -249,6 +305,11 @@ function InceptionWorkspace({
   const [topicDraft, setTopicDraft] = useState({ title: "", body: "", includeInContext: false });
   const [replyDraft, setReplyDraft] = useState({ body: "" });
   const [composingTopic, setComposingTopic] = useState(false);
+  const canWrite = hasPermission(principal, "prelude.write");
+  const canExport = hasPermission(principal, "prelude.export");
+  const canDiscuss = hasPermission(principal, "prelude.discuss");
+  const canContext = hasPermission(principal, "prelude.context");
+  const canAskPrimer = canWrite && hasPermission(principal, "primer.ask");
 
   useEffect(() => {
     if (!detail.discussions.some((topic) => topic.id === selectedTopicId)) {
@@ -539,7 +600,7 @@ function InceptionWorkspace({
       body: JSON.stringify({
         question: primerQuestion,
         primerUrl: meta.primerUrl,
-        userId: meta.primerUserId,
+        ...(authProvider === "standalone" ? { userId: meta.primerUserId } : {}),
         projectId: meta.primerProjectId,
       }),
     }),
@@ -593,28 +654,33 @@ function InceptionWorkspace({
           <h1>{detail.inception.name}</h1>
         </div>
         <div className="row">
-          <button className="button ghost" type="button" onClick={onDelete}>Delete</button>
-          <button className="button" type="button" disabled={!dirty || saveMeta.isPending} onClick={() => saveMeta.mutate()}>
-            {dirty ? "Save" : "Saved"}
-          </button>
-          <button className="button" type="button" disabled={accept.isPending} onClick={() => accept.mutate()}>Accept</button>
-          <button className="button primary" type="button" disabled={exportBootstrap.isPending} onClick={() => exportBootstrap.mutate()}>
-            <IconExport />
-            Export for Helix
-          </button>
+          {canWrite && <button className="button ghost" type="button" onClick={onDelete}>Delete</button>}
+          {canWrite && (
+            <button className="button" type="button" disabled={!dirty || saveMeta.isPending} onClick={() => saveMeta.mutate()}>
+              {dirty ? "Save" : "Saved"}
+            </button>
+          )}
+          {canWrite && <button className="button" type="button" disabled={accept.isPending} onClick={() => accept.mutate()}>Accept</button>}
+          {canExport && (
+            <button className="button primary" type="button" disabled={exportBootstrap.isPending} onClick={() => exportBootstrap.mutate()}>
+              <IconExport />
+              Export for Helix
+            </button>
+          )}
         </div>
       </div>
 
       <section className="panel hero-panel">
         <label className="field">
           <span>Name</span>
-          <input value={meta.name} onChange={(event) => setMetaField("name", event.target.value)} />
+          <input value={meta.name} readOnly={!canWrite} onChange={(event) => setMetaField("name", event.target.value)} />
         </label>
         <label className="field">
           <span>Brief</span>
           <textarea
             rows={3}
             value={meta.brief}
+            readOnly={!canWrite}
             placeholder="One-paragraph opening for this inception…"
             onChange={(event) => setMetaField("brief", event.target.value)}
           />
@@ -628,13 +694,13 @@ function InceptionWorkspace({
               <p className="eyebrow">Freeform structure</p>
               <h2>Documents</h2>
             </div>
-            <button className="button small" type="button" onClick={() => setNewDocOpen(true)}>
+            {canWrite && <button className="button small" type="button" onClick={() => setNewDocOpen(true)}>
               <IconPlus />
               New doc
-            </button>
+            </button>}
           </div>
 
-          {missingRecommendations.length > 0 && (
+          {canWrite && missingRecommendations.length > 0 && (
             <div className="recommendations">
               <p>Recommended starters</p>
               <div className="chip-row">
@@ -674,21 +740,21 @@ function InceptionWorkspace({
               <div className="doc-editor stack">
                 <label className="field">
                   <span>Path</span>
-                  <input value={docDraft.path} onChange={(event) => setDocDraft((d) => ({ ...d, path: event.target.value }))} />
+                  <input value={docDraft.path} readOnly={!canWrite} onChange={(event) => setDocDraft((d) => ({ ...d, path: event.target.value }))} />
                 </label>
                 <label className="field">
                   <span>Title</span>
-                  <input value={docDraft.title} onChange={(event) => setDocDraft((d) => ({ ...d, title: event.target.value }))} />
+                  <input value={docDraft.title} readOnly={!canWrite} onChange={(event) => setDocDraft((d) => ({ ...d, title: event.target.value }))} />
                 </label>
                 <label className="field">
                   <span>Body</span>
-                  <textarea rows={16} value={docDraft.body} onChange={(event) => setDocDraft((d) => ({ ...d, body: event.target.value }))} />
+                  <textarea rows={16} value={docDraft.body} readOnly={!canWrite} onChange={(event) => setDocDraft((d) => ({ ...d, body: event.target.value }))} />
                 </label>
                 <div className="row between">
-                  <button className="text-button" type="button" onClick={() => removeDoc.mutate(selectedDoc.id)}>Delete</button>
-                  <button className="button primary" type="button" disabled={saveDoc.isPending} onClick={() => saveDoc.mutate()}>
+                  {canWrite && <button className="text-button" type="button" onClick={() => removeDoc.mutate(selectedDoc.id)}>Delete</button>}
+                  {canWrite && <button className="button primary" type="button" disabled={saveDoc.isPending} onClick={() => saveDoc.mutate()}>
                     Save document
-                  </button>
+                  </button>}
                 </div>
               </div>
             ) : (
@@ -741,7 +807,7 @@ function InceptionWorkspace({
               <textarea
                 rows={5}
                 value={authorPrompt}
-                disabled={authorBusy || current?.status === "error"}
+                disabled={!canWrite || authorBusy || current?.status === "error"}
                 placeholder="Draft intent, goals, and architecture for a marina dispatch console…"
                 onChange={(event) => setAuthorPrompt(event.target.value)}
               />
@@ -798,7 +864,7 @@ function InceptionWorkspace({
             <div className="drafts-panel-inner">
               <div className="row between">
                 <h3>Proposed document changes</h3>
-                <div className="row">
+                {canWrite && <div className="row">
                   <button className="button ghost" type="button" disabled={discardAuthor.isPending || applyAuthor.isPending || turnBusy} onClick={() => discardAuthor.mutate()}>
                     Discard
                   </button>
@@ -806,7 +872,7 @@ function InceptionWorkspace({
                     <IconCheck />
                     {applyAuthor.isPending ? "Applying…" : "Apply"}
                   </button>
-                </div>
+                </div>}
               </div>
               {current.drafts.map((draft) => (
                 <details open className="draft" key={draft.path}>
@@ -828,24 +894,24 @@ function InceptionWorkspace({
             <p className="eyebrow">Human conversation</p>
             <h2>Discussion</h2>
           </div>
-          <button className="button" type="button" onClick={() => setComposingTopic((open) => !open)}>
+          {canDiscuss && <button className="button" type="button" onClick={() => setComposingTopic((open) => !open)}>
             {composingTopic ? "Cancel" : "New topic"}
-          </button>
+          </button>}
         </div>
         <p className="hint">
-          Anyone can open a topic or reply. Mark a topic Add to context to include the whole thread
+          People with discussion access can open topics and reply. Context curators can include a thread
           in the author inventory and bootstrap export.
         </p>
-        <label className="field display-name-field">
+        {canDiscuss && <label className="field display-name-field">
           <span>Your name</span>
           <input
             value={displayName}
             placeholder="Anonymous"
             onChange={(event) => persistDisplayName(event.target.value)}
           />
-        </label>
+        </label>}
 
-        {composingTopic && (
+        {canDiscuss && composingTopic && (
           <form
             className="discussion-compose"
             onSubmit={(event) => {
@@ -876,6 +942,7 @@ function InceptionWorkspace({
               <input
                 type="checkbox"
                 checked={topicDraft.includeInContext}
+                disabled={!canContext}
                 onChange={(event) => setTopicDraft((draft) => ({
                   ...draft,
                   includeInContext: event.target.checked,
@@ -928,21 +995,21 @@ function InceptionWorkspace({
                     <p className="hint">No opening note.</p>
                   )}
                   <div className="discussion-actions">
-                    <label className="context-toggle">
+                    {canContext && <label className="context-toggle">
                       <input
                         type="checkbox"
                         checked={selectedTopic.includeInContext}
                         onChange={() => toggleTopicContext.mutate(selectedTopic)}
                       />
                       <span>Add to context</span>
-                    </label>
-                    <button
+                    </label>}
+                    {canDiscuss && <button
                       className="text-button"
                       type="button"
                       onClick={() => deleteTopic.mutate(selectedTopic.id)}
                     >
                       Delete topic
-                    </button>
+                    </button>}
                   </div>
                 </div>
 
@@ -954,7 +1021,7 @@ function InceptionWorkspace({
                         <span>{formatTime(reply.createdAt)}</span>
                       </div>
                       <p className="discussion-body">{reply.body}</p>
-                      <div className="discussion-actions">
+                      {canDiscuss && <div className="discussion-actions">
                         <button
                           className="text-button"
                           type="button"
@@ -962,7 +1029,7 @@ function InceptionWorkspace({
                         >
                           Delete
                         </button>
-                      </div>
+                      </div>}
                     </li>
                   ))}
                   {!selectedTopic.replies.length && (
@@ -970,7 +1037,7 @@ function InceptionWorkspace({
                   )}
                 </ul>
 
-                <form
+                {canDiscuss && <form
                   className="discussion-compose"
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -995,7 +1062,7 @@ function InceptionWorkspace({
                       {createReply.isPending ? "Posting…" : "Post reply"}
                     </button>
                   </div>
-                </form>
+                </form>}
               </>
             ) : (
               <Empty title="Select a topic" body="Open or choose a topic to read replies." />
@@ -1030,30 +1097,32 @@ function InceptionWorkspace({
           <p className="hint">
             Prefer Primer for organizational grounding. Attach a file only when something is missing from Primer.
           </p>
-          <div className="grid-2">
+          <div className={authProvider === "standalone" ? "grid-2" : ""}>
             <label className="field">
               <span>Primer URL</span>
-              <input value={meta.primerUrl} onChange={(event) => setMetaField("primerUrl", event.target.value)} />
+              <input value={meta.primerUrl} readOnly={!canWrite} onChange={(event) => setMetaField("primerUrl", event.target.value)} />
             </label>
-            <label className="field">
+            {authProvider === "standalone" && <label className="field">
               <span>User id</span>
-              <input value={meta.primerUserId} placeholder="u-maya" onChange={(event) => setMetaField("primerUserId", event.target.value)} />
-            </label>
+              <input value={meta.primerUserId} readOnly={!canWrite} placeholder="u-maya" onChange={(event) => setMetaField("primerUserId", event.target.value)} />
+            </label>}
           </div>
+          {authProvider !== "standalone" && <p className="hint">Primer uses your authenticated Identity account and resolves its existing knowledge actor; Prelude does not choose an actor.</p>}
           <label className="field">
             <span>Project id</span>
-            <input value={meta.primerProjectId} placeholder="clientcore" onChange={(event) => setMetaField("primerProjectId", event.target.value)} />
+            <input value={meta.primerProjectId} readOnly={!canWrite} placeholder="clientcore" onChange={(event) => setMetaField("primerProjectId", event.target.value)} />
           </label>
           <textarea
             rows={3}
             placeholder="Ask Primer for organizational context…"
             value={primerQuestion}
+            disabled={!canAskPrimer}
             onChange={(event) => setPrimerQuestion(event.target.value)}
           />
-          <button className="button" type="button" disabled={!primerQuestion.trim() || askPrimer.isPending} onClick={() => askPrimer.mutate()}>
+          {canAskPrimer && <button className="button" type="button" disabled={!primerQuestion.trim() || askPrimer.isPending} onClick={() => askPrimer.mutate()}>
             <IconSearch />
             {askPrimer.isPending ? "Asking Primer…" : "Ask Primer"}
-          </button>
+          </button>}
           <ul className="list">
             {detail.primerNotes.map((note) => (
               <li key={note.id}>
@@ -1073,7 +1142,7 @@ function InceptionWorkspace({
               <h3>Artifacts</h3>
               <span>optional</span>
             </div>
-            <label className="file-button">
+            {canWrite && <label className="file-button">
               <input
                 type="file"
                 onChange={(event) => {
@@ -1084,7 +1153,7 @@ function InceptionWorkspace({
               />
               <IconAttach />
               Attach file
-            </label>
+            </label>}
             <ul className="list">
               {detail.artifacts.map((artifact) => (
                 <li key={artifact.id}>
@@ -1092,7 +1161,7 @@ function InceptionWorkspace({
                     <strong>{artifact.filename}</strong>
                     <span>{artifact.byteSize} bytes</span>
                   </div>
-                  <button className="text-button" type="button" onClick={() => removeArtifact.mutate(artifact.id)}>Remove</button>
+                  {canWrite && <button className="text-button" type="button" onClick={() => removeArtifact.mutate(artifact.id)}>Remove</button>}
                 </li>
               ))}
               {!detail.artifacts.length && (
@@ -1121,6 +1190,7 @@ function InceptionWorkspace({
                 item={item}
                 onChanged={onChanged}
                 onToast={onToast}
+                canManage={canExport}
               />
             ))}
             {!detail.exports.length && (
@@ -1208,6 +1278,57 @@ function Empty({
   );
 }
 
+function AuthLoading() {
+  return (
+    <div className="auth-page">
+      <div className="auth-card"><p>Resolving authentication…</p></div>
+    </div>
+  );
+}
+
+function Login({ error, onSignedIn }: { error?: string; onSignedIn: () => Promise<void> }) {
+  const [message, setMessage] = useState(error ?? "");
+  const login = useMutation({
+    mutationFn: (credentials: { username: string; password: string }) =>
+      api("/api/auth/session", { method: "POST", body: JSON.stringify(credentials) }),
+    onSuccess: onSignedIn,
+    onError: (loginError: Error) => setMessage(loginError.message),
+  });
+  return (
+    <div className="auth-page">
+      <form
+        className="auth-card"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          login.mutate({
+            username: String(form.get("username") ?? ""),
+            password: String(form.get("password") ?? ""),
+          });
+        }}
+      >
+        <img className="brand-mark" src="/favicon.svg" alt="" />
+        <div><p className="eyebrow">Authentication provider</p><h1>Sign in to Prelude</h1></div>
+        <label className="field"><span>Username</span><input name="username" autoComplete="username" autoFocus required /></label>
+        <label className="field"><span>Password</span><input name="password" type="password" autoComplete="current-password" required /></label>
+        {message && <p className="auth-error" role="alert">{message}</p>}
+        <button className="button primary" type="submit" disabled={login.isPending}>
+          {login.isPending ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function hasPermission(principal: Principal, requested: string): boolean {
+  const permission = requested.trim().toLowerCase();
+  return principal.permissions.some((granted) =>
+    granted === "*"
+    || granted === permission
+    || (granted.endsWith(".*") && permission.startsWith(granted.slice(0, -1))),
+  );
+}
+
 function Modal({
   title,
   children,
@@ -1273,10 +1394,12 @@ function ExportRow({
   item,
   onChanged,
   onToast,
+  canManage,
 }: {
   item: BootstrapExport;
   onChanged: () => Promise<unknown> | void;
   onToast: (message: string) => void;
+  canManage: boolean;
 }) {
   const adopt = useMutation({
     mutationFn: () =>
@@ -1309,7 +1432,7 @@ function ExportRow({
       </div>
       <div className="export-actions">
         <a className="text-button" href={`/api/exports/${item.id}/package`}>Package</a>
-        {item.adoptionStatus === "available" ? (
+        {canManage && (item.adoptionStatus === "available" ? (
           <button
             className="text-button"
             type="button"
@@ -1327,7 +1450,7 @@ function ExportRow({
           >
             Mark available
           </button>
-        )}
+        ))}
         <span className="meta">{formatTime(item.createdAt)}</span>
       </div>
     </li>

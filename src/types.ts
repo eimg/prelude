@@ -1,5 +1,5 @@
-export const DEFAULT_PORT = 8321;
-export const DEFAULT_PRIMER_URL = "http://127.0.0.1:8318";
+export const DEFAULT_PORT = 8318;
+export const DEFAULT_PRIMER_URL = "http://127.0.0.1:8317";
 
 export const BOOTSTRAP_SCHEMA_VERSION = "prelude.bootstrap.v1" as const;
 

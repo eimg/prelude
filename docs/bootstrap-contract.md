@@ -34,6 +34,12 @@ suggestions only. Operators and the author agent may create nested paths such as
 
 ## HTTP pickup (soft handoff)
 
+In Acme Identity mode, reads require the relevant Prelude capability. Helix may
+authenticate with a scoped service bearer token, but the contract itself does
+not depend on Acme Identity: standalone Prelude and compatible consumers remain
+supported. Callers must bind any credential to an explicitly trusted Prelude
+origin.
+
 | Method | Path | Role |
 |---|---|---|
 | `GET` | `/api/exports?status=available\|new\|adopted\|all` | Catalog for a bootstrap picker (`new` = `available`) |
