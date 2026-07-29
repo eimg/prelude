@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   Artifact,
@@ -30,8 +30,24 @@ type MetaDraft = {
 type AuthSession = {
   schemaVersion: "prelude.session.v1";
   provider: string;
+  accountUrl?: string;
   principal: Principal;
 };
+
+function useOutsideDismissDetails() {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const dismiss = (event: MouseEvent) => {
+      const menu = ref.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
+        menu.open = false;
+      }
+    };
+    document.addEventListener("mousedown", dismiss);
+    return () => document.removeEventListener("mousedown", dismiss);
+  }, []);
+  return ref;
+}
 
 function fromInception(inception: Inception): MetaDraft {
   return {
@@ -45,6 +61,7 @@ function fromInception(inception: Inception): MetaDraft {
 
 export function App() {
   const queryClient = useQueryClient();
+  const accountMenuRef = useOutsideDismissDetails();
   const auth = useQuery({
     queryKey: ["auth-session"],
     queryFn: () => api<AuthSession>("/api/auth/session"),
@@ -135,7 +152,7 @@ export function App() {
   });
 
   if (auth.isLoading) return <AuthLoading />;
-  if (!principal) {
+  if (!principal || !auth.data) {
     return (
       <Login
         error={auth.error?.message === "Authentication required" ? undefined : auth.error?.message}
@@ -145,6 +162,7 @@ export function App() {
       />
     );
   }
+  const authSession = auth.data;
 
   return (
     <div className="shell">
@@ -161,21 +179,41 @@ export function App() {
             <span>Open Primer</span>
             <ExternalIcon />
           </a>
-          <div className="identity-chip" title={principal.permissions.join(", ")}>
-            <strong>{principal.displayName}</strong>
-            <span>{principal.roles.join(", ") || principal.kind}</span>
-          </div>
-          {auth.data?.provider !== "standalone" && (
-            <button className="button ghost" type="button" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
-              Sign out
-            </button>
-          )}
           {canWrite && (
             <button className="button primary" type="button" onClick={() => setCreating(true)}>
               <IconPlus />
               New inception
             </button>
           )}
+          <details className="account-menu" ref={accountMenuRef}>
+            <summary className="account-trigger" aria-label={`Account: ${principal.displayName}`}>
+              <span className="account-avatar" aria-hidden="true">{principal.displayName.charAt(0).toUpperCase()}</span>
+              <span className="account-trigger-name">{principal.displayName}</span>
+            </summary>
+            <div className="account-popover">
+              <div className="account-heading">
+                <strong>{principal.displayName}</strong>
+                <span>@{principal.username}</span>
+              </div>
+              <div className="account-context">
+                <span className={`account-status ${authSession.provider === "standalone" ? "standalone" : "connected"}`} />
+                <div>
+                  <strong>{authSession.provider === "standalone" ? "Standalone access" : "Acme Identity"}</strong>
+                  <span>{principal.roles.join(", ") || principal.kind}</span>
+                </div>
+              </div>
+              {authSession.accountUrl && (
+                <a className="account-action" href={authSession.accountUrl} target="_blank" rel="noreferrer">
+                  My identity account <span aria-hidden="true">↗</span>
+                </a>
+              )}
+              {authSession.provider !== "standalone" && (
+                <button className="account-action" type="button" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+                  Sign out
+                </button>
+              )}
+            </div>
+          </details>
         </div>
       </header>
       {locationHint && (

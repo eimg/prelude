@@ -25,6 +25,7 @@ export type SessionResult = {
 /** Prelude-owned seam. External providers translate into this stable shape. */
 export interface PreludeAuthAdapter {
   readonly provider: string;
+  readonly accountUrl?: string;
   resolve(request: AuthRequest): Promise<PreludePrincipal>;
   signIn?(credentials: unknown, request: AuthRequest): Promise<SessionResult>;
   signOut?(request: AuthRequest): Promise<SessionResult>;
@@ -97,6 +98,7 @@ export function createAcmeIdentityAuthAdapter({
 
   return {
     provider: "acme-identity",
+    accountUrl: `${providerUrl}/?tab=account`,
     async resolve(request) {
       const response = await call("/api/principal", {
         method: "GET",
@@ -151,6 +153,7 @@ export function sessionRoutes(
       res.json({
         schemaVersion: "prelude.session.v1",
         provider: adapter.provider,
+        accountUrl: adapter.accountUrl,
         principal: await adapter.resolve(authRequest(req)),
       });
     } catch (error) {

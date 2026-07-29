@@ -54,6 +54,9 @@ adapter supports them. Prelude translates external principals into a Prelude-own
 shape and never branches on provider role names. Routes and controls use `prelude.read`,
 `prelude.write`, `prelude.export`, `prelude.discuss`, `prelude.context`, and
 `primer.ask`, so later custom roles work by receiving the relevant permissions.
+The right-edge account menu shows the resolved principal and provider. It links
+to account management and offers sign-out only when the active adapter supplies
+those capabilities; standalone mode remains fully independent.
 
 When Primer also uses Acme Identity, Prelude forwards the authenticated caller's
 cookie or bearer credential to Primer. Primer resolves that same person to its
@@ -65,6 +68,12 @@ Delegated credentials are sent only to origins listed in
 `PRELUDE_TRUSTED_PRIMER_ORIGINS` (default `http://127.0.0.1:8317`). A different
 Primer URL remains usable without delegated credentials, but Prelude fails closed
 instead of forwarding a cookie or bearer token to an untrusted origin.
+
+Helix reads the export catalog as a machine caller, not by forwarding a human
+browser session. When Prelude uses Acme Identity, configure Helix with a scoped
+`HELIX_PRELUDE_TOKEN` granting `prelude.read`; standalone Prelude needs no token.
+An unexpected catalog `401` usually means Prelude is Identity-backed while
+Helix is standalone or missing that service credential.
 
 Optional live authoring (otherwise a local FakeAuthor is used):
 
