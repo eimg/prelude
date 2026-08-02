@@ -6,6 +6,8 @@ artifacts, optionally pull Primer evidence, accept a plan, and export
 `prelude.bootstrap.v1` artifacts for Helix empty-workspace bootstrap. Prelude
 does not call Helix directly.
 
+Treat the Acme suite as an executable reference architecture, not a universal platform. Preserve Prelude's local operation, focused ownership, and replaceable evidence and export seams; add breadth to demonstrate inception concepts, not to anticipate every organization's planning process.
+
 ## Related projects
 
 | Project | Local path | Responsibility |
