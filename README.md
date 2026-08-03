@@ -21,6 +21,7 @@ separate responsibilities.
 | **[Helix](https://github.com/eimg/helix)** | Agent control plane; consumes Prelude bootstrap exports for empty-workspace bootstrap |
 | **[Acme Issues](https://github.com/eimg/acme-issues)** | Issue and local PR lifecycle for existing Helix repos |
 | **[Acme Projects](https://github.com/eimg/acme-projects)** | Feature board for existing Helix repos |
+| **[Acme Steering](https://github.com/eimg/acme-steering)** | Optional decision inbox and delegation policy; receives inception events and may invoke accepted-bootstrap export |
 | **[Acme Todo](https://github.com/eimg/acme-todo)** | Disposable implementation target |
 
 Existing-repo work uses Acme Projects → Acme Issues → Helix. Prelude owns
@@ -103,7 +104,7 @@ See [`docs/bootstrap-contract.md`](./docs/bootstrap-contract.md).
 
 ## Optional Steering notifications
 
-The Acme suite launcher links Prelude to Steering automatically. For standalone operation, open **Connections** in Prelude and set the Steering URL; the screen shows whether the endpoint is reachable and can disable or test delivery. `ACME_STEERING_URL` remains the startup fallback until a local UI setting is saved.
+The Acme suite launcher links Prelude to Steering automatically. For standalone operation, open **Connections** in Prelude and set the Steering URL; the screen verifies that Steering accepts Prelude notifications and can disable or test delivery. `ACME_STEERING_URL` remains the startup fallback until a local UI setting is saved.
 
 Prelude publishes inception creation, acceptance, and export transitions to Acme Steering. In shared local-auth mode, set a scoped `ACME_STEERING_TOKEN` with `steering.notify.prelude` and allowlist the destination with `ACME_TRUSTED_STEERING_ORIGINS`. The UI stores only the URL: credentials remain server-side and are attached only to trusted origins. Delivery is best-effort after Prelude commits its own state; an unavailable Steering service never blocks authoring or export. Acceptance opens an export decision projection, and any direct export reconciles it.
 

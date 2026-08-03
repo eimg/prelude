@@ -18,6 +18,7 @@ Treat the Acme suite as an executable reference architecture, not a universal pl
 | Helix | `~/Desktop/acme/helix` | Agent control plane; consumes Prelude exports for empty-workspace bootstrap. |
 | Acme Issues | `~/Desktop/acme/acme-issues` | Issue and local PR lifecycle after a repo exists. |
 | Acme Projects | `~/Desktop/acme/acme-projects` | Feature-idea board for existing Helix repos. |
+| Acme Steering | `~/Desktop/acme/acme-steering` | Optional decision inbox and delegation policy; receives inception events and may invoke only accepted-bootstrap export. |
 | Acme Todo | `~/Desktop/acme/acme-todo` | Disposable target application. |
 
 ## Product boundaries
@@ -42,6 +43,9 @@ Treat the Acme suite as an executable reference architecture, not a universal pl
   It is standalone by default; Acme Identity is one optional HTTP adapter. Gates
   use permission strings, never builtin role names, so custom roles and alternate
   providers remain usable without Prelude domain changes.
+- Prelude owns the non-secret Steering URL shown under **Connections**. A saved
+  value overrides `ACME_STEERING_URL`; clearing the override returns to startup
+  configuration. Tokens remain server-side and may be sent only to trusted origins.
 
 ## Architecture
 
@@ -61,3 +65,5 @@ Treat the Acme suite as an executable reference architecture, not a universal pl
 5. Keep `PRELUDE_AUTH_PROVIDER=standalone` as the default. External auth belongs
    only in the Express host through a replaceable adapter.
 6. Accept `acme.steering.decision.v1` only with `prelude.steering.receive`, record it without mutating inception state, and expose it in inception detail. The decision ledger is input to Prelude-owned handling, not a generic workflow command.
+7. Keep acceptance distinct from export: accepted inceptions show durable state,
+   while only `prelude.package_accepted_export` may perform the narrow Steering action.
