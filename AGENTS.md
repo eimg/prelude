@@ -60,3 +60,4 @@ Treat the Acme suite as an executable reference architecture, not a universal pl
 4. Before committing cross-cutting changes, run `npm run verify` (typecheck, test, and build).
 5. Keep `PRELUDE_AUTH_PROVIDER=standalone` as the default. External auth belongs
    only in the Express host through a replaceable adapter.
+6. Accept `acme.steering.decision.v1` only with `prelude.steering.receive`, record it without mutating inception state, and expose it in inception detail. The decision ledger is input to Prelude-owned handling, not a generic workflow command.

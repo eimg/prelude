@@ -553,6 +553,9 @@ input:read-only, textarea:read-only { background: rgba(242, 244, 247, 0.7); colo
 .list span, .meta, .hint { color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
 
 .discussion-panel { margin-top: 12px; }
+.steering-decision-list { display: grid; gap: 10px; padding: 0 16px 16px; }
+.steering-decision-list .discussion-post { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); }
+.steering-decision-list small { color: var(--muted); font-size: 0.72rem; }
 .display-name-field { max-width: 280px; }
 .discussion-layout {
   display: grid;

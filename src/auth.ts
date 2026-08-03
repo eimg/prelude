@@ -270,6 +270,9 @@ function permissionRequirement(req: Request): { permissions: string[]; any: bool
   if (req.path === "/steering/actions") {
     return { permissions: ["prelude.steering.export"], any: false };
   }
+  if (req.method === "POST" && req.path === "/steering/decisions") {
+    return { permissions: ["prelude.steering.receive"], any: false };
+  }
   if (/\/export$/.test(req.path) || /^\/exports\/[^/]+\/(adopt|clear-adoption)$/.test(req.path)) {
     return { permissions: ["prelude.export"], any: false };
   }

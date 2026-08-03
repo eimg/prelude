@@ -61,7 +61,16 @@ import {
   sessionRoutes,
   type PreludeAuthAdapter,
 } from "./auth.js";
-import { createSteeringNotifier, parseSteeringActionRequest, type SteeringActionReceipt, type SteeringNotification } from "./steering.js";
+import {
+  createSteeringNotifier,
+  ensureSteeringDecisionStore,
+  listSteeringDecisions,
+  parseSteeringActionRequest,
+  parseSteeringDecisionNotice,
+  recordSteeringDecision,
+  type SteeringActionReceipt,
+  type SteeringNotification,
+} from "./steering.js";
 
 const documentKinds = new Set<DocumentKind>(["markdown", "text", "link"]);
 const inceptionStatuses = new Set<InceptionStatus>(["drafting", "accepted", "exported"]);
@@ -81,6 +90,7 @@ export function createApp({
   createAuthor?: () => Author;
 }): Express {
   const app = express();
+  ensureSteeringDecisionStore(db);
   const authorService = new AuthorService(db, createAuthor);
   const notifySteering = createSteeringNotifier(fetchFn);
   app.use("/api", (_req, res, next) => {
@@ -140,6 +150,25 @@ export function createApp({
     }
   });
 
+  app.post("/api/steering/decisions", (req, res) => {
+    const notice = parseSteeringDecisionNotice(req.body);
+    if (!notice) return res.status(400).json({ error: "Invalid acme.steering.decision.v1 payload" });
+    if (notice.actionKey !== "prelude.package_accepted_export" || notice.resource.type !== "inception") {
+      return res.status(400).json({ error: "Unsupported Prelude Steering decision" });
+    }
+    const inception = getInception(db, numberId(notice.resource.id));
+    if (!inception) return res.status(404).json({ error: "Inception not found" });
+    const receipt = recordSteeringDecision(db, notice, String(inception.updatedAt));
+    return res.status(receipt.status === "recorded" ? 202 : receipt.status === "already_recorded" ? 200 : 409).json(receipt);
+  });
+
+  app.get("/api/steering/decisions", (req, res) => {
+    const resourceType = text(req.query.resourceType);
+    const resourceId = text(req.query.resourceId);
+    if (!resourceType || !resourceId) return res.status(400).json({ error: "resourceType and resourceId are required" });
+    return res.json({ items: listSteeringDecisions(db, resourceType, resourceId) });
+  });
+
   app.get("/api/inceptions", (_req, res) => res.json(listInceptions(db)));
 
   app.post("/api/inceptions", (req, res) => {
@@ -175,6 +204,7 @@ export function createApp({
       artifacts: listArtifacts(db, id),
       primerNotes: listPrimerNotes(db, id),
       discussions: listDiscussionTopicDetails(db, id),
+      steeringDecisions: listSteeringDecisions(db, "inception", String(id)),
       exports: listExports(db, id),
       recommendations: RECOMMENDED_DOCUMENTS,
       dataDir,

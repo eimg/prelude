@@ -27,6 +27,7 @@ describe("Prelude identity permissions", () => {
     curator: ["prelude.context"],
     exporter: ["prelude.export"],
     steering: ["prelude.steering.export"],
+    receiver: ["prelude.steering.receive"],
   };
   const resolve = async (options: AuthRequest): Promise<Principal> => {
     const username = options.authorization ?? "admin";
@@ -144,6 +145,9 @@ describe("Prelude identity permissions", () => {
     await request(app).post("/api/steering/actions").set(HEADER, "exporter").send(action).expect(403);
     await request(app).post("/api/steering/actions").set(HEADER, "steering").send(action).expect(404);
     await request(app).post("/api/inceptions/1/export").set(HEADER, "steering").expect(403);
+    await request(app).post("/api/steering/decisions").set(HEADER, "steering").send({}).expect(403);
+    await request(app).post("/api/steering/decisions").set(HEADER, "receiver").send({}).expect(400);
+    await request(app).post("/api/steering/actions").set(HEADER, "receiver").send(action).expect(403);
   });
 });
 

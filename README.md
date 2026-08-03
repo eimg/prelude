@@ -107,6 +107,8 @@ Set `ACME_STEERING_URL` to publish inception creation, acceptance, and export tr
 
 Prelude also accepts `prelude.package_accepted_export` at `POST /api/steering/actions`. The caller needs the action-specific `prelude.steering.export` permission; Prelude reloads the inception, checks its expected revision and accepted state, and returns an authoritative action receipt. No generic status mutation is exposed.
 
+Every Steering disposition is independently accepted at `POST /api/steering/decisions` with `prelude.steering.receive` and recorded in Prelude's durable decision ledger, queryable at `GET /api/steering/decisions` and visible in inception detail. Recording approve, reject, request revision, defer, escalate, or cancel does not mutate the inception or select Prelude's next transition. Approval may separately use the narrow export action above; all other handling remains Prelude-owned and can evolve without changing the shared decision envelope.
+
 ## Commands
 
 ```bash

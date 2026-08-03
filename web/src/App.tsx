@@ -926,6 +926,17 @@ function InceptionWorkspace({
         </section>
       </div>
 
+      {!!detail.steeringDecisions.length && <section className="panel discussion-panel">
+        <div className="panel-heading"><div><p className="eyebrow">Workflow direction</p><h2>Steering decisions</h2></div></div>
+        <div className="steering-decision-list">{detail.steeringDecisions.map((decision) => (
+          <article className="discussion-post" key={decision.decisionId}>
+            <div className="discussion-post-meta"><strong>{decision.resolution.replaceAll("_", " ")}</strong><span>{decision.actor.displayName} · {formatTime(Date.parse(decision.decidedAt))} · {decision.receiptStatus}</span></div>
+            <p className="discussion-body">{decision.rationale || "No additional rationale."}</p>
+            <small>Prelude retains ownership of the next inception transition.</small>
+          </article>
+        ))}</div>
+      </section>}
+
       <section className="panel discussion-panel">
         <div className="panel-heading">
           <div>

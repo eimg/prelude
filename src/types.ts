@@ -226,6 +226,14 @@ export interface InceptionDetail {
   artifacts: Artifact[];
   primerNotes: PrimerNote[];
   discussions: DiscussionTopicDetail[];
+  steeringDecisions: Array<{
+    decisionId: string;
+    resolution: "approve" | "reject" | "request_revision" | "defer" | "escalate" | "cancel";
+    rationale: string;
+    decidedAt: string;
+    actor: { displayName: string };
+    receiptStatus: "recorded" | "stale";
+  }>;
   exports: BootstrapExport[];
   recommendations: RecommendedDocument[];
   dataDir: string;
