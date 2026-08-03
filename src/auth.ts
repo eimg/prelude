@@ -267,6 +267,9 @@ function permissionRequirement(req: Request): { permissions: string[]; any: bool
   if (/\/primer\/ask$/.test(req.path)) {
     return { permissions: ["prelude.write", "primer.ask"], any: false };
   }
+  if (req.path === "/steering/actions") {
+    return { permissions: ["prelude.steering.export"], any: false };
+  }
   if (/\/export$/.test(req.path) || /^\/exports\/[^/]+\/(adopt|clear-adoption)$/.test(req.path)) {
     return { permissions: ["prelude.export"], any: false };
   }

@@ -101,6 +101,12 @@ Data lives in `./data` (`prelude.db`, `artifacts/`, `exports/`). Override with
 
 See [`docs/bootstrap-contract.md`](./docs/bootstrap-contract.md).
 
+## Optional Steering notifications
+
+Set `ACME_STEERING_URL` to publish inception creation, acceptance, and export transitions to Acme Steering. In shared local-auth mode, set a scoped `ACME_STEERING_TOKEN` with `steering.notify.prelude`. Delivery is best-effort after Prelude commits its own state; an unavailable Steering service never blocks authoring or export. Acceptance opens an export decision projection, and any direct export reconciles it.
+
+Prelude also accepts `prelude.package_accepted_export` at `POST /api/steering/actions`. The caller needs the action-specific `prelude.steering.export` permission; Prelude reloads the inception, checks its expected revision and accepted state, and returns an authoritative action receipt. No generic status mutation is exposed.
+
 ## Commands
 
 ```bash

@@ -26,6 +26,7 @@ describe("Prelude identity permissions", () => {
     discussant: ["prelude.discuss"],
     curator: ["prelude.context"],
     exporter: ["prelude.export"],
+    steering: ["prelude.steering.export"],
   };
   const resolve = async (options: AuthRequest): Promise<Principal> => {
     const username = options.authorization ?? "admin";
@@ -133,6 +134,16 @@ describe("Prelude identity permissions", () => {
       .set(HEADER, "exporter")
       .send({ question: "Can I ask?" })
       .expect(403);
+  });
+
+  it("keeps the Steering action credential narrower than ordinary export access", async () => {
+    const action = {
+      schemaVersion: "acme.steering.action.v1", requestId: "auth-test", caseId: "case", decisionId: "decision",
+      actionKey: "prelude.package_accepted_export", resource: { type: "inception", id: "9999", expectedRevision: "1" },
+    };
+    await request(app).post("/api/steering/actions").set(HEADER, "exporter").send(action).expect(403);
+    await request(app).post("/api/steering/actions").set(HEADER, "steering").send(action).expect(404);
+    await request(app).post("/api/inceptions/1/export").set(HEADER, "steering").expect(403);
   });
 });
 

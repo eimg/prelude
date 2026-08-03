@@ -61,6 +61,7 @@ import {
   sessionRoutes,
   type PreludeAuthAdapter,
 } from "./auth.js";
+import { createSteeringNotifier, parseSteeringActionRequest, type SteeringActionReceipt, type SteeringNotification } from "./steering.js";
 
 const documentKinds = new Set<DocumentKind>(["markdown", "text", "link"]);
 const inceptionStatuses = new Set<InceptionStatus>(["drafting", "accepted", "exported"]);
@@ -81,6 +82,7 @@ export function createApp({
 }): Express {
   const app = express();
   const authorService = new AuthorService(db, createAuthor);
+  const notifySteering = createSteeringNotifier(fetchFn);
   app.use("/api", (_req, res, next) => {
     res.setHeader("cache-control", "no-store");
     res.setHeader("x-content-type-options", "nosniff");
@@ -110,6 +112,34 @@ export function createApp({
   });
   app.get("/api/recommendations", (_req, res) => res.json(RECOMMENDED_DOCUMENTS));
 
+  app.post("/api/steering/actions", (req, res) => {
+    const action = parseSteeringActionRequest(req.body);
+    if (!action) return res.status(400).json({ error: "Invalid acme.steering.action.v1 payload" });
+    if (action.actionKey !== "prelude.package_accepted_export" || action.resource.type !== "inception") {
+      return res.status(400).json(actionReceipt(action.requestId, "rejected", action.resource.expectedRevision, "Unsupported Prelude steering action."));
+    }
+    const inception = getInception(db, numberId(action.resource.id));
+    if (!inception) return res.status(404).json(actionReceipt(action.requestId, "rejected", action.resource.expectedRevision, "Inception not found."));
+    if (inception.status === "exported") {
+      return res.json(actionReceipt(action.requestId, "already_applied", String(inception.updatedAt), "The inception is already exported."));
+    }
+    if (String(inception.updatedAt) !== action.resource.expectedRevision) {
+      return res.status(409).json(actionReceipt(action.requestId, "stale", String(inception.updatedAt), "The inception changed before the action was applied."));
+    }
+    if (inception.status !== "accepted") {
+      return res.status(409).json(actionReceipt(action.requestId, "rejected", String(inception.updatedAt), "Only an accepted inception can be exported."));
+    }
+    try {
+      exportBootstrap(db, inception, dataDir);
+      const exported = getInception(db, inception.id)!;
+      const eventId = `prelude:inception:${exported.id}:inception.exported:${exported.updatedAt}`;
+      notifySteering(inceptionNotification(exported, "inception.exported", "Bootstrap package exported", "resolved"));
+      return res.json({ ...actionReceipt(action.requestId, "applied", String(exported.updatedAt), "Prelude exported the accepted bootstrap package."), eventId });
+    } catch (error) {
+      return res.status(409).json(actionReceipt(action.requestId, "rejected", String(inception.updatedAt), errorMessage(error)));
+    }
+  });
+
   app.get("/api/inceptions", (_req, res) => res.json(listInceptions(db)));
 
   app.post("/api/inceptions", (req, res) => {
@@ -123,14 +153,16 @@ export function createApp({
         return res.status(400).json({ error: errorMessage(error) });
       }
     }
-    res.status(201).json(createInception(db, {
+    const inception = createInception(db, {
       name,
       brief: text(body.brief) ?? text(body.prompt) ?? "",
       targetWorkspacePath: text(body.targetWorkspacePath) ?? "",
       primerUrl: text(body.primerUrl) ?? DEFAULT_PRIMER_URL,
       primerUserId: text(body.primerUserId) ?? "",
       primerProjectId: text(body.primerProjectId) ?? "",
-    }));
+    });
+    notifySteering(inceptionNotification(inception, "inception.created", "Inception created"));
+    res.status(201).json(inception);
   });
 
   app.get("/api/inceptions/:id", (req, res) => {
@@ -180,6 +212,14 @@ export function createApp({
       primerProjectId: typeof body.primerProjectId === "string" ? body.primerProjectId : undefined,
     });
     if (!inception) return res.status(404).json({ error: "Inception not found" });
+    if (body.status !== undefined) {
+      notifySteering(inceptionNotification(
+        inception,
+        `inception.${inception.status}`,
+        `Inception marked ${inception.status}`,
+        inception.status === "accepted" ? "open" : inception.status === "exported" ? "resolved" : "superseded",
+      ));
+    }
     res.json(inception);
   });
 
@@ -530,7 +570,9 @@ export function createApp({
     if (!inception.brief.trim() && listDocuments(db, id).length === 0) {
       return res.status(409).json({ error: "Add a brief or at least one document before accepting" });
     }
-    res.json(updateInception(db, id, { status: "accepted" }));
+    const accepted = updateInception(db, id, { status: "accepted" })!;
+    notifySteering(inceptionNotification(accepted, "inception.accepted", "Inception accepted and ready to export", "open"));
+    res.json(accepted);
   });
 
   app.post("/api/inceptions/:id/export", (req, res) => {
@@ -543,6 +585,8 @@ export function createApp({
       }
       const current = getInception(db, id)!;
       const result = exportBootstrap(db, current, dataDir);
+      const exported = getInception(db, id)!;
+      notifySteering(inceptionNotification(exported, "inception.exported", "Bootstrap package exported", "resolved"));
       res.status(201).json({
         export: result.exportRecord,
         manifest: result.manifest,
@@ -632,17 +676,65 @@ export function createApp({
       adoptionNote: typeof body.adoptionNote === "string" ? body.adoptionNote : undefined,
     });
     if (!updated) return res.status(404).json({ error: "Export not found" });
+    notifySteering(exportNotification(updated, "export.adopted", "Bootstrap export adopted"));
     res.json(updated);
   });
 
   app.post("/api/exports/:exportId/clear-adoption", (req, res) => {
     const updated = clearExportAdoption(db, numberId(req.params.exportId));
     if (!updated) return res.status(404).json({ error: "Export not found" });
+    notifySteering(exportNotification(updated, "export.adoption_cleared", "Bootstrap export returned to the catalog"));
     res.json(updated);
   });
 
   app.get("*path", webIndex());
   return app;
+}
+
+function inceptionNotification(
+  inception: import("./types.js").Inception,
+  type: string,
+  summary: string,
+  state?: "open" | "resolved" | "withdrawn" | "superseded",
+): SteeringNotification {
+  return {
+    schemaVersion: "acme.steering.notification.v1",
+    id: `prelude:inception:${inception.id}:${type}:${inception.updatedAt}`,
+    source: { product: "prelude", resourceType: "inception", resourceId: String(inception.id), revision: String(inception.updatedAt) },
+    event: { type, occurredAt: new Date(inception.updatedAt).toISOString(), summary, detail: inception.name },
+    ...(state ? { steering: {
+      caseKey: `inception:${inception.id}:export`, state,
+      title: `Export ${inception.name}`,
+      action: "prelude.package_accepted_export",
+      reason: "An accepted inception can be packaged for Helix pickup.",
+      proposedAction: "Export the current accepted inception as a versioned bootstrap package.",
+      recommendation: "Export after confirming the accepted material is the intended handoff.",
+      reversible: true, facts: { accepted: inception.status === "accepted" },
+    } } : {}),
+  };
+}
+
+function exportNotification(
+  exported: import("./types.js").BootstrapExport,
+  type: string,
+  summary: string,
+): SteeringNotification {
+  const occurredAt = exported.adoptedAt ?? Date.now();
+  return {
+    schemaVersion: "acme.steering.notification.v1",
+    id: `prelude:export:${exported.id}:${type}:${occurredAt}`,
+    source: { product: "prelude", resourceType: "export", resourceId: String(exported.id), revision: String(occurredAt) },
+    event: { type, occurredAt: new Date(occurredAt).toISOString(), summary, detail: `Export v${exported.version}` },
+  };
+}
+
+function actionReceipt(
+  requestId: string,
+  status: SteeringActionReceipt["status"],
+  sourceRevision: string,
+  summary: string,
+): SteeringActionReceipt {
+  return { schemaVersion: "acme.steering.action-receipt.v1", requestId, status, sourceRevision, summary };
 }
 
 export function startServer({
