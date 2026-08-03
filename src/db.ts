@@ -111,6 +111,12 @@ function migrate(db: Database.Database): void {
       FOREIGN KEY (inception_id) REFERENCES inceptions(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_documents_inception
       ON documents(inception_id, path);
     CREATE INDEX IF NOT EXISTS idx_artifacts_inception

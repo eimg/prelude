@@ -28,6 +28,7 @@ describe("prelude API", () => {
         primerCalls.push(`${init?.method ?? "GET"} ${url.pathname}`);
         if (url.pathname === "/api/health") {
           if (url.host === "primer.test") return Response.json({ ok: true });
+          if (url.host === "steering.test") return Response.json({ ok: true, product: "acme-steering" });
           return Response.json({ ok: false }, { status: 503 });
         }
         if (url.pathname === "/api/accounts") {
@@ -35,6 +36,9 @@ describe("prelude API", () => {
             users: [{ id: "u-maya" }],
             projects: [{ id: "clientcore" }],
           });
+        }
+        if (url.pathname === "/api/notifications/check") {
+          return Response.json({ ok: true, product: "prelude" });
         }
         if (url.pathname === "/api/session" && init?.method === "POST") {
           return new Response(JSON.stringify({ session: {}, user: { id: "u-maya" } }), {
@@ -82,6 +86,33 @@ describe("prelude API", () => {
     await request(app).get("/api/inceptions").expect(200, []);
     const recommendations = await request(app).get("/api/recommendations").expect(200);
     assert.ok(recommendations.body.some((item: { path: string }) => item.path === "intent.md"));
+  });
+
+  it("manages and tests the optional Steering connection without storing credentials", async () => {
+    const saved = await request(app)
+      .patch("/api/integrations/steering")
+      .send({ url: "http://steering.test/" })
+      .expect(200);
+    assert.equal(saved.body.url, "http://steering.test");
+    assert.equal(saved.body.source, "stored");
+    assert.equal(saved.body.status, "online");
+
+    const tested = await request(app).post("/api/integrations/steering/test").expect(200);
+    assert.equal(tested.body.status, "online");
+    assert.equal(Object.hasOwn(tested.body, "token"), false);
+
+    const disabled = await request(app)
+      .patch("/api/integrations/steering")
+      .send({ url: "" })
+      .expect(200);
+    assert.equal(disabled.body.configured, false);
+    assert.equal(disabled.body.source, "stored");
+
+    const reset = await request(app)
+      .patch("/api/integrations/steering")
+      .send({ url: null })
+      .expect(200);
+    assert.equal(reset.body.source, "unconfigured");
   });
 
   it("authors freeform documents, applies drafts, and exports bootstrap artifacts", async () => {

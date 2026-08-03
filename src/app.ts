@@ -63,11 +63,17 @@ import {
 } from "./auth.js";
 import {
   createSteeringNotifier,
+  clearSteeringUrl,
   ensureSteeringDecisionStore,
   listSteeringDecisions,
   parseSteeringActionRequest,
   parseSteeringDecisionNotice,
+  probeSteeringIntegration,
   recordSteeringDecision,
+  resolveSteeringConfig,
+  setSteeringUrl,
+  steeringEnvironmentFromProcess,
+  type SteeringEnvironmentConfig,
   type SteeringActionReceipt,
   type SteeringNotification,
 } from "./steering.js";
@@ -82,17 +88,19 @@ export function createApp({
   authAdapter = createAuthAdapterFromEnv(),
   dataDir = resolveDataDir(),
   createAuthor = () => createDefaultAuthor(fetchFn),
+  steeringEnvironment = steeringEnvironmentFromProcess(),
 }: {
   db: Database.Database;
   fetchFn?: FetchFn;
   authAdapter?: PreludeAuthAdapter;
   dataDir?: string;
   createAuthor?: () => Author;
+  steeringEnvironment?: SteeringEnvironmentConfig;
 }): Express {
   const app = express();
   ensureSteeringDecisionStore(db);
   const authorService = new AuthorService(db, createAuthor);
-  const notifySteering = createSteeringNotifier(fetchFn);
+  const notifySteering = createSteeringNotifier(fetchFn, () => resolveSteeringConfig(db, steeringEnvironment));
   app.use("/api", (_req, res, next) => {
     res.setHeader("cache-control", "no-store");
     res.setHeader("x-content-type-options", "nosniff");
@@ -121,6 +129,27 @@ export function createApp({
     });
   });
   app.get("/api/recommendations", (_req, res) => res.json(RECOMMENDED_DOCUMENTS));
+
+  app.get("/api/integrations/steering", async (_req, res) => {
+    res.json(await probeSteeringIntegration(db, fetchFn, steeringEnvironment));
+  });
+
+  app.patch("/api/integrations/steering", async (req, res) => {
+    if (req.body?.url !== null && typeof req.body?.url !== "string") {
+      return res.status(400).json({ error: "url must be a string or null" });
+    }
+    try {
+      if (req.body.url === null) clearSteeringUrl(db);
+      else setSteeringUrl(db, req.body.url);
+      return res.json(await probeSteeringIntegration(db, fetchFn, steeringEnvironment));
+    } catch (error) {
+      return res.status(400).json({ error: errorMessage(error) });
+    }
+  });
+
+  app.post("/api/integrations/steering/test", async (_req, res) => {
+    res.json(await probeSteeringIntegration(db, fetchFn, steeringEnvironment));
+  });
 
   app.post("/api/steering/actions", (req, res) => {
     const action = parseSteeringActionRequest(req.body);

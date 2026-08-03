@@ -15,6 +15,7 @@ import type {
 import type { PrimerStatus as PrimerServiceStatus } from "../../src/primer";
 import type { AuthorSession } from "../../src/author/types";
 import type { PreludePrincipal as Principal } from "../../src/auth";
+import type { SteeringIntegrationStatus } from "../../src/steering";
 import { api, fileToBase64, formatTime } from "./api";
 
 const FALLBACK_PRIMER_URL = "http://127.0.0.1:8317";
@@ -83,6 +84,7 @@ export function App() {
     return Number.isInteger(saved) && saved > 0 ? saved : null;
   });
   const [creating, setCreating] = useState(false);
+  const [view, setView] = useState<"inception" | "connections">("inception");
   const [toast, setToast] = useState("");
   const principal = auth.data?.principal;
   const canWrite = Boolean(principal && hasPermission(principal, "prelude.write"));
@@ -136,6 +138,7 @@ export function App() {
     }),
     onSuccess: async (created) => {
       setCreating(false);
+      setView("inception");
       setSelectedId(created.id);
       await queryClient.invalidateQueries({ queryKey: ["inceptions"] });
       showToast("Inception created");
@@ -230,7 +233,10 @@ export function App() {
               key={item.id}
               type="button"
               className={`sidebar-item${item.id === selectedId ? " active" : ""}`}
-              onClick={() => setSelectedId(item.id)}
+              onClick={() => {
+                setSelectedId(item.id);
+                setView("inception");
+              }}
             >
               <strong>{item.name}</strong>
               <span>{item.status} · {item.documentCount} docs · {formatTime(item.updatedAt)}</span>
@@ -239,10 +245,21 @@ export function App() {
           {!inceptions.data?.length && !inceptions.isLoading && (
             <p className="sidebar-empty">No inceptions yet. Prompt the author to draft docs for an empty workspace.</p>
           )}
+          <div className="sidebar-divider" />
+          <button
+            type="button"
+            className={`sidebar-item sidebar-connection${view === "connections" ? " active" : ""}`}
+            onClick={() => setView("connections")}
+          >
+            <strong>Connections</strong>
+            <span>Steering integration</span>
+          </button>
         </aside>
 
         <main className="main">
-          {inceptions.isLoading ? (
+          {view === "connections" ? (
+            <ConnectionsView canWrite={canWrite} onToast={showToast} />
+          ) : inceptions.isLoading ? (
             <Empty title="Opening Prelude…" />
           ) : inceptions.isError ? (
             <Empty title="Could not open Prelude" body={inceptions.error.message} />
@@ -698,11 +715,18 @@ function InceptionWorkspace({
               {dirty ? "Save" : "Saved"}
             </button>
           )}
-          {canWrite && <button className="button" type="button" disabled={accept.isPending} onClick={() => accept.mutate()}>Accept</button>}
+          {canWrite && detail.inception.status === "drafting" && (
+            <button className="button" type="button" disabled={accept.isPending} onClick={() => accept.mutate()}>
+              {accept.isPending ? "Accepting…" : "Accept"}
+            </button>
+          )}
+          {detail.inception.status !== "drafting" && (
+            <span className={`status-pill ${detail.inception.status}`}>{detail.inception.status}</span>
+          )}
           {canExport && (
             <button className="button primary" type="button" disabled={exportBootstrap.isPending} onClick={() => exportBootstrap.mutate()}>
               <IconExport />
-              Export for Helix
+              {detail.inception.status === "exported" ? "Export new version" : "Export for Helix"}
             </button>
           )}
         </div>
@@ -1259,6 +1283,112 @@ function InceptionWorkspace({
           />
         </Modal>
       )}
+    </div>
+  );
+}
+
+function ConnectionsView({ canWrite, onToast }: { canWrite: boolean; onToast: (message: string) => void }) {
+  const queryClient = useQueryClient();
+  const connection = useQuery({
+    queryKey: ["steering-integration"],
+    queryFn: () => api<SteeringIntegrationStatus>("/api/integrations/steering"),
+    refetchInterval: 10_000,
+    refetchOnWindowFocus: true,
+  });
+  const [url, setUrl] = useState("");
+
+  useEffect(() => {
+    if (connection.data) setUrl(connection.data.url);
+  }, [connection.data?.url]);
+
+  const save = useMutation({
+    mutationFn: (nextUrl: string | null) => api<SteeringIntegrationStatus>("/api/integrations/steering", {
+      method: "PATCH",
+      body: JSON.stringify({ url: nextUrl }),
+    }),
+    onSuccess: async (result) => {
+      queryClient.setQueryData(["steering-integration"], result);
+      setUrl(result.url);
+      onToast(result.configured ? "Steering connection saved" : "Steering notifications disabled");
+    },
+    onError: (error: Error) => onToast(error.message),
+  });
+
+  const test = useMutation({
+    mutationFn: () => api<SteeringIntegrationStatus>("/api/integrations/steering/test", { method: "POST" }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["steering-integration"], result);
+      onToast(result.status === "online" ? "Steering is online" : result.detail);
+    },
+    onError: (error: Error) => onToast(error.message),
+  });
+
+  const current = connection.data;
+  const changed = current !== undefined && url.trim().replace(/\/$/, "") !== current.url.replace(/\/$/, "");
+
+  return (
+    <div className="workspace connections-view">
+      <div className="workspace-header">
+        <div>
+          <p className="eyebrow">Local integrations</p>
+          <h1>Connections</h1>
+        </div>
+      </div>
+      <section className="panel connection-card">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Workflow steering</p>
+            <h2>
+              Acme Steering
+              <span className={`primer-status-badge ${current?.status ?? "pending"}`}>
+                {connection.isLoading ? "checking" : current?.status ?? "unknown"}
+              </span>
+            </h2>
+            <p className="panel-note">
+              Prelude publishes inception lifecycle events and receives narrow export decisions through this connection.
+            </p>
+          </div>
+        </div>
+        {connection.isError ? (
+          <div className="author-error"><div><strong>Could not read connection</strong><p>{connection.error.message}</p></div></div>
+        ) : (
+          <div className="stack">
+            <label className="field">
+              <span>Steering URL</span>
+              <input
+                value={url}
+                readOnly={!canWrite}
+                placeholder="http://127.0.0.1:8323"
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </label>
+            <p className="connection-detail">{current?.detail ?? "Checking the connection…"}</p>
+            {current?.source === "environment" && (
+              <p className="hint">Provided by startup configuration. Saving here creates a Prelude-local override.</p>
+            )}
+            {current?.credentialConfigured && !current.credentialWillBeSent && current.configured && (
+              <p className="connection-warning">A service credential exists, but it will not be sent until this origin is trusted by the server configuration.</p>
+            )}
+            <p className="hint">Credentials remain server-side and cannot be viewed or changed here.</p>
+            <div className="row end">
+              {canWrite && current?.source === "stored" && current.startupConfigured && (
+                <button className="button ghost" type="button" disabled={save.isPending} onClick={() => save.mutate(null)}>Use startup setting</button>
+              )}
+              {canWrite && current?.configured && (
+                <button className="button ghost" type="button" disabled={save.isPending} onClick={() => save.mutate("")}>Disable</button>
+              )}
+              <button className="button" type="button" disabled={!current?.configured || test.isPending} onClick={() => test.mutate()}>
+                {test.isPending ? "Testing…" : "Test connection"}
+              </button>
+              {canWrite && (
+                <button className="button primary" type="button" disabled={!changed || save.isPending} onClick={() => save.mutate(url)}>
+                  {save.isPending ? "Saving…" : "Save"}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -103,7 +103,9 @@ See [`docs/bootstrap-contract.md`](./docs/bootstrap-contract.md).
 
 ## Optional Steering notifications
 
-Set `ACME_STEERING_URL` to publish inception creation, acceptance, and export transitions to Acme Steering. In shared local-auth mode, set a scoped `ACME_STEERING_TOKEN` with `steering.notify.prelude`. Delivery is best-effort after Prelude commits its own state; an unavailable Steering service never blocks authoring or export. Acceptance opens an export decision projection, and any direct export reconciles it.
+The Acme suite launcher links Prelude to Steering automatically. For standalone operation, open **Connections** in Prelude and set the Steering URL; the screen shows whether the endpoint is reachable and can disable or test delivery. `ACME_STEERING_URL` remains the startup fallback until a local UI setting is saved.
+
+Prelude publishes inception creation, acceptance, and export transitions to Acme Steering. In shared local-auth mode, set a scoped `ACME_STEERING_TOKEN` with `steering.notify.prelude` and allowlist the destination with `ACME_TRUSTED_STEERING_ORIGINS`. The UI stores only the URL: credentials remain server-side and are attached only to trusted origins. Delivery is best-effort after Prelude commits its own state; an unavailable Steering service never blocks authoring or export. Acceptance opens an export decision projection, and any direct export reconciles it.
 
 Prelude also accepts `prelude.package_accepted_export` at `POST /api/steering/actions`. The caller needs the action-specific `prelude.steering.export` permission; Prelude reloads the inception, checks its expected revision and accepted state, and returns an authoritative action receipt. No generic status mutation is exposed.
 

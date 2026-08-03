@@ -183,6 +183,8 @@ code {
 .sidebar-item span { color: var(--muted); font-size: 0.74rem; }
 .sidebar-item:hover, .sidebar-item.active { background: rgba(255, 255, 255, 0.7); }
 .sidebar-empty { color: var(--muted); font-size: 0.85rem; padding: 8px 10px; line-height: 1.45; }
+.sidebar-divider { height: 1px; margin: 14px 10px; background: rgba(207, 216, 228, 0.9); }
+.sidebar-connection { margin-top: auto; }
 
 .main { padding: 22px; min-width: 0; }
 .workspace { display: grid; gap: 16px; max-width: 100%; }
@@ -284,7 +286,22 @@ code {
 }
 .status-pill.active, .status-pill.starting, .status-pill.generating { background: rgba(47, 95, 159, 0.14); color: var(--accent); }
 .status-pill.applied { background: rgba(46, 125, 90, 0.14); color: #2e7d5a; }
+.status-pill.accepted { background: rgba(178, 125, 45, 0.14); color: #8a5d1f; }
+.status-pill.exported { background: rgba(46, 125, 90, 0.14); color: #2e7d5a; }
 .status-pill.error, .status-pill.discarded { background: rgba(154, 63, 63, 0.12); color: var(--danger); }
+.connections-view { max-width: 820px; }
+.connection-card { padding: 22px; }
+.connection-detail { margin: 0; color: var(--text); font-size: 0.9rem; }
+.connection-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: #8a5d1f;
+  background: rgba(178, 125, 45, 0.1);
+  border: 1px solid rgba(178, 125, 45, 0.22);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
 .panel-note { margin: 6px 0 0; color: var(--muted); font-size: 0.82rem; line-height: 1.45; max-width: 46ch; }
 .author-error, .author-banner {
   display: flex;
