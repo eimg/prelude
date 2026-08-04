@@ -22,6 +22,7 @@ separate responsibilities.
 | **[Acme Issues](https://github.com/eimg/acme-issues)** | Issue and local PR lifecycle for existing Helix repos |
 | **[Acme Projects](https://github.com/eimg/acme-projects)** | Feature board for existing Helix repos |
 | **[Acme Steering](https://github.com/eimg/acme-steering)** | Optional decision inbox and delegation policy; receives inception events and may invoke accepted-bootstrap export |
+| **[Acme Intel](https://github.com/eimg/acme-intel)** | Optional think-lab; does not currently study Prelude directly and must not mutate inception state |
 | **[Acme Todo](https://github.com/eimg/acme-todo)** | Disposable implementation target |
 
 Existing-repo work uses Acme Projects → Acme Issues → Helix. Prelude owns

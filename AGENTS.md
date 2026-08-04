@@ -19,6 +19,7 @@ Treat the Acme suite as an executable reference architecture, not a universal pl
 | Acme Issues | `~/Desktop/acme/acme-issues` | Issue and local PR lifecycle after a repo exists. |
 | Acme Projects | `~/Desktop/acme/acme-projects` | Feature-idea board for existing Helix repos. |
 | Acme Steering | `~/Desktop/acme/acme-steering` | Optional decision inbox and delegation policy; receives inception events and may invoke only accepted-bootstrap export. |
+| Acme Intel | `~/Desktop/acme/acme-intel` | Optional think-lab; does not currently study Prelude directly and must not mutate inception state. |
 | Acme Todo | `~/Desktop/acme/acme-todo` | Disposable target application. |
 
 ## Product boundaries
